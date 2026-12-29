@@ -32,6 +32,7 @@ color:var(--muted);margin:12px 0}
 .drop.over{border-color:var(--indigo);color:var(--ink)}
 </style></head>
 <body><main>
+<p class="meta"><a id="back" href="index.html#files"></a></p>
 <h1>project-tracker</h1>
 <h2 id="title">…</h2>
 <p class="meta" id="meta"></p>
@@ -44,21 +45,30 @@ color:var(--muted);margin:12px 0}
 <ul id="log"></ul>
 </section>
 </main>
+<script src="config.js" onerror="void 0"></script>
 <script>
 'use strict';
-// Edit session page (2026-12-29). Opened from the Discord
-// Activity in the device browser, where File System Access is
-// available: write the Drive file to a chosen location, watch
+// Edit session page (2026-12-29). Reached by plain same-frame
+// navigation from the file list, inside the Activity or in a
+// browser. File System Access is used where available (plain
+// browser); inside the Activity iframe it is blocked, so the
+// download-and-drop fallback is used there: write the Drive file to a chosen location, watch
 // it, and reflect every save back to Drive automatically.
 // The one-file token arrives in the fragment, is removed from
 // the address bar at once, and is kept only in sessionStorage.
 // Same-origin by default (this page is served from the API
 // host); config.js may override for other deployments.
-const API=(window.PROJECT_TRACKER_CONFIG||{}).apiBase
-  ||(location.protocol.startsWith('http')
-     ?location.origin+'/api/project-tracker'
-     :'https://example.com/api/project-tracker');
 const params=new URLSearchParams(location.search);
+// Inside the Discord Activity the API is reached through the
+// /pt URL mapping, same as the main page; in a plain browser
+// config.js (shipped with the frontend) names the API host,
+// and a copy served from the API host itself falls back to
+// its own origin.
+const API=params.has('frame_id')?'/pt'
+  :((window.PROJECT_TRACKER_CONFIG||{}).apiBase
+    ||(location.protocol.startsWith('http')
+       ?location.origin+'/api/project-tracker'
+       :'https://example.com/api/project-tracker'));
 const frag=new URLSearchParams(location.hash.slice(1));
 const LANG=(frag.get('lang')||params.get('lang'))==='en'?'en':'ja';
 document.documentElement.lang=LANG;
@@ -66,9 +76,9 @@ let TOKEN=frag.get('t')||sessionStorage.getItem('ptEditToken')||'';
 let CIRCLE=frag.get('circle')||sessionStorage.getItem('ptEditCircle')||'';
 if(TOKEN)sessionStorage.setItem('ptEditToken',TOKEN);
 if(CIRCLE)sessionStorage.setItem('ptEditCircle',CIRCLE);
-history.replaceState(null,'',location.pathname);
+history.replaceState(null,'',location.pathname+location.search);
 const T={
-ja:{title:'チェックアウトして編集',expired:'編集セッションの期限が切れているか、終了しています。DiscordのActivityから「チェックアウトして編集」を開き直してください。',
+ja:{back:'← ファイル一覧へ戻る',readonlyFailedWarn:'Drive側を読み取り専用にできなかったファイルが%s件あります。そのファイルはDriveから直接編集できてしまいます。',title:'チェックアウトして編集',expired:'編集セッションの期限が切れているか、終了しています。DiscordのActivityから「チェックアウトして編集」を開き直してください。',
 intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開いてください。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押してください。',
 write:'保存先を選んで書き出す',downloading:'Driveから取得しています…',
 written:'書き出しました。アプリで開いて編集し、保存してください。変更を監視しています。',
@@ -88,7 +98,7 @@ newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フ�
 deletedNote:'端末側で削除されましたが、Driveへは反映しません',
 zipDownload:'ZIPでダウンロード',folderNoFsa:'このブラウザではフォルダの保存先選択と自動監視が使えません。ZIPでダウンロードして展開・編集し、変更したファイルやフォルダを下の欄へドロップして反映してください（何度でも反映できます。削除は反映されません）。',
 folderDrop:'変更したファイル／フォルダをここへドロップ、またはクリックして選択'},
-en:{title:'Check Out and Edit',expired:'This edit session has expired or ended. Open Check Out and Edit again from the Discord Activity.',
+en:{back:'← Back to Files',readonlyFailedWarn:'%s file(s) could not be made read-only in Drive; those can still be edited directly in Drive.',title:'Check Out and Edit',expired:'This edit session has expired or ended. Open Check Out and Edit again from the Discord Activity.',
 intro:'Checked out (other people cannot edit it). Choose where to save the file, then open it with the app associated with its extension. While this page stays open, every save is reflected back to Drive automatically. Press Finish (Check In) when done.',
 write:'Choose a Location and Write the File',downloading:'Fetching from Drive…',
 written:'Written. Open it in your app, edit and save; changes are being watched.',
@@ -109,6 +119,10 @@ deletedNote:'Deleted on this device; not reflected to Drive',
 zipDownload:'Download as ZIP',folderNoFsa:'This browser cannot choose a folder or watch it. Download the ZIP, extract and edit, then drop changed files or the folder below to reflect them (as many times as you like; deletions are not reflected).',
 folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
 const $=id=>document.getElementById(id);
+{const back=$('back');back.textContent=T.back;
+ const q=new URLSearchParams(location.search);
+ if(CIRCLE&&!q.get('circle'))q.set('circle',CIRCLE);
+ back.href='index.html?'+q.toString()+'#files';}
 const esc=s=>String(s??'').replace(/[&<>"]/g,
   c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function log(msg,warn){
@@ -617,7 +631,8 @@ function initFolder(){
     +fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasDir=typeof window.showDirectoryPicker==='function';
+  const hasDir=typeof window.showDirectoryPicker==='function'
+    &&!params.has('frame_id');
   $('intro').textContent=(hasDir?T.folderIntro:T.folderNoFsa)
     +' '+T.keepOpen;
   const actions=$('actions');
@@ -674,12 +689,14 @@ async function init(){
   if(!TOKEN||!CIRCLE){$('intro').textContent=T.expired;return;}
   try{INFO=await api('edit-info');}
   catch(e){$('intro').textContent=T.expired;return;}
+  if(frag.get('ro'))log(T.readonlyFailedWarn.replace('%s',frag.get('ro')),true);
   if(INFO.kind==='folder'){initFolder();return;}
   $('title').textContent=INFO.name;
   $('meta').textContent=fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasFsa=typeof window.showSaveFilePicker==='function';
+  const hasFsa=typeof window.showSaveFilePicker==='function'
+    &&!params.has('frame_id');
   $('intro').textContent=(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen;
   const actions=$('actions');
   if(hasFsa){

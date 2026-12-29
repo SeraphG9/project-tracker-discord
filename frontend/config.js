@@ -7,8 +7,6 @@ window.PROJECT_TRACKER_CONFIG = {
   apiBase: 'https://example.com/api/project-tracker',
   // Public frontend URL, used for shareable ticket links.
   frontendUrl: 'https://example.github.io/project-tracker/',
-  // Edit-session page URL (served from the API host).
-  editPageUrl: 'https://example.com/project-tracker-edit.html',
   // Discord application (client) ID, fallback if the API does
   // not report one.
   discordClientId: '',

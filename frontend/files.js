@@ -533,15 +533,20 @@ async function renderOfficePreview(kind,blob,body){
 function editDriveFileOnDevice(el){
   openDriveFile({preventDefault(){}},el,true);
 }
-async function openEditSessionPage(data){
-  const base=PT_CONFIG.editPageUrl
-    ||(API_BASE.startsWith('http')
-       ?new URL(API_BASE).origin+'/project-tracker-edit.html'
-       :'https://example.com/project-tracker-edit.html');
-  return openExternal(
-    base+'#t='+encodeURIComponent(data.token)
+function openEditSessionPage(data){
+  // Plain same-frame navigation to the edit page shipped with
+  // the frontend (2026-12-29 user instruction): going through
+  // the SDK's openExternalLink to the API host failed with
+  // "sdk ready timeout" and left only a copy-the-link dialog.
+  // Activity parameters ride along in the query so the edit
+  // page can use the /pt mapping and link back to the files.
+  location.href='edit.html'+location.search
+    +'#t='+encodeURIComponent(data.token)
     +'&circle='+encodeURIComponent(CIRCLE)
-    +'&lang='+encodeURIComponent(LANG));
+    +'&lang='+encodeURIComponent(LANG)
+    +(data.readonly_failed
+      ?'&ro='+encodeURIComponent(data.readonly_failed):'');
+  return true;
 }
 // Folder form of Edit on Device (2026-12-29): the whole tree
 // is written out together so dependent files (a .blend and
@@ -553,10 +558,7 @@ async function editDriveFolderOnDevice(el){
   try{
     const data=await apiPost('/api/files/edit-link',
       {folder_id:el.dataset.id});
-    const opened=await openEditSessionPage(data);
-    if(opened) await showMessage(t.editSessionOpened
-      +(data.readonly_failed?' '+t.readonlyFailedWarn
-        .replace('%s',data.readonly_failed):''));
+    openEditSessionPage(data);
   }catch(e){
     await showMessage(t.failed+': '+e.message);
   }
@@ -575,8 +577,8 @@ function openDriveFile(event,link,forceEdit){
   const mime=link.dataset.mime||'', size=Number(link.dataset.size||0);
   (async()=>{
     try{
-      // Checkout always goes to the edit-session page in the
-      // device browser (2026-12-29 user instruction), whether
+      // Checkout always navigates to the edit-session page
+      // in this frame (2026-12-29 user instruction), whether
       // opened from the Activity or a plain browser: writing
       // out, watching saves and check-in all happen there.
       // Writing out inside this page repeated "Failed to fetch"
@@ -587,10 +589,7 @@ function openDriveFile(event,link,forceEdit){
           &&!mime.startsWith('application/vnd.google-apps.')
           &&size<=100*1024*1024){
         const data=await apiPost('/api/files/edit-link',{file_id:id});
-        const opened=await openEditSessionPage(data);
-        if(opened) await showMessage(t.editSessionOpened
-          +(data.readonly_failed?' '+t.readonlyFailedWarn
-            .replace('%s',data.readonly_failed):''));
+        openEditSessionPage(data);
         return;
       }
       if(size>100*1024*1024&&!isExecutableFile(name,mime)
