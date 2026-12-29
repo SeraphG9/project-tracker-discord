@@ -65,5 +65,47 @@ code, _, obj = app.handle(
     json.dumps({"size": 10}).encode())
 check("edit-upload-session route", code == 200
       and seen.get("origin") == "https://example.github.io")
+# check-in returns to the original folder: path codec round-trip
+# (extracted from app.js) and the edit-page navigation wiring.
+import re, subprocess
+_app_js = open(os.path.join(os.path.dirname(__file__), "..",
+                            "frontend", "app.js"),
+               encoding="utf-8").read()
+_m = re.search(r"function encodeFilePath.*?\n}\nfunction decodeFilePath.*?\n}\n",
+               _app_js, re.S)
+check("file path codec present", bool(_m))
+if _m:
+    _js = _m.group(0) + """
+const path=[{id:'a/b',name:'脚本'},{id:'c',name:'第1話'}];
+const enc=encodeFilePath(path);
+console.log(JSON.stringify({
+  roundTrip:decodeFilePath(enc),
+  top:encodeFilePath([]),
+  invalid:decodeFilePath('%E0%A4%A'),
+  filtered:decodeFilePath(encodeURIComponent(
+    JSON.stringify([{id:'x',name:'ok'},{name:'no-id'},null]))),
+}));
+"""
+    _out = subprocess.run(["node", "-e", _js], capture_output=True,
+                          text=True, timeout=10)
+    _got = json.loads(_out.stdout or "{}")
+    check("file path round-trip",
+          _got.get("roundTrip") == [{"id": "a/b", "name": "脚本"},
+                                    {"id": "c", "name": "第1話"}])
+    check("file path top fallback",
+          _got.get("top") == "" and _got.get("invalid") == [])
+    check("file path filtered",
+          _got.get("filtered") == [{"id": "x", "name": "ok"}])
+_files_js = open(os.path.join(os.path.dirname(__file__), "..",
+                              "frontend", "files.js"),
+                 encoding="utf-8").read()
+_edit_html = open(os.path.join(os.path.dirname(__file__), "..",
+                               "frontend", "edit.html"),
+                  encoding="utf-8").read()
+check("checkout passes return path",
+      "return_path='+encodeFilePath(FILE_PATH)" in _files_js)
+check("check-in navigates to original folder",
+      "location.href=filesUrl();" in _edit_html
+      and "'#files'+path" in _edit_html)
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

@@ -1,5 +1,11 @@
 // Shared-drive file tab: browse, preview, checkout, upload.
-let FILE_PATH=[], FILES_DATA=null, FILES_LOADING=false, FILES_ERROR='';
+let FILE_PATH=INITIAL_FILE_PATH||[], FILES_DATA=null,
+  FILES_LOADING=false, FILES_ERROR='';
+let FILE_NOTICE='';
+try{
+  FILE_NOTICE=sessionStorage.getItem('ptFileNotice')||'';
+  if(FILE_NOTICE)sessionStorage.removeItem('ptFileNotice');
+}catch(e){}
 const fileFolderId=()=>FILE_PATH.length?FILE_PATH[FILE_PATH.length-1].id:'';
 async function loadFiles(){
   if(FILES_LOADING) return;
@@ -16,10 +22,12 @@ async function loadFiles(){
   if(SCOPE==='files') render();
 }
 function openFileFolder(id,name){
-  FILE_PATH.push({id,name}); FILES_DATA=null; render(); loadFiles();
+  FILE_PATH.push({id,name}); FILES_DATA=null;
+  setHash(); render(); loadFiles();
 }
 function fileCrumb(index){
-  FILE_PATH=FILE_PATH.slice(0,index+1); FILES_DATA=null; render(); loadFiles();
+  FILE_PATH=FILE_PATH.slice(0,index+1); FILES_DATA=null;
+  setHash(); render(); loadFiles();
 }
 const fmtSize=n=>{
   if(n===undefined||n===null||n==='') return '—';
@@ -97,6 +105,7 @@ function pageFiles(){
     ${FILE_PATH.length?`<button type="button" class="btn-small" data-id="${esc(FILE_PATH[FILE_PATH.length-1].id)}" data-name="${esc(FILE_PATH[FILE_PATH.length-1].name)}" onclick="editDriveFolderOnDevice(this)"${folderLockedOther||(folderLock&&!folderResume)?' disabled':''}>${folderResume?t.resumeEdit:t.editFolderOnDevice}</button>`:''}
     ${folderLock&&folderLock.mine?`<button type="button" class="btn-small" data-lock-id="${esc(folderLock.file_id)}" onclick="checkinDriveFile(this)">${t.checkin}</button>`:''}
     ${folderLockedOther&&isAdmin()?`<button type="button" class="btn-small" data-lock-id="${esc(folderLock.file_id)}" data-owner="${esc(folderLock.owner_name||'')}" onclick="forceReleaseDriveFile(this)">${t.forceRelease}</button>`:''}</p>
+    ${FILE_NOTICE?`<p class="meta">${esc(FILE_NOTICE==='manualDelete'?t.localDeleteManual:t.checkedIn)}</p>`:''}
     ${FILES_ERROR?`<p class="muted">${esc(t.failed)}: ${esc(FILES_ERROR)}</p>`:''}
     ${FILES_LOADING?`<p class="muted">${t.loading}</p>`:rows||`<p class="muted">${t.none}</p>`}
   </section>`;
@@ -544,6 +553,7 @@ function openEditSessionPage(data){
     +'#t='+encodeURIComponent(data.token)
     +'&circle='+encodeURIComponent(CIRCLE)
     +'&lang='+encodeURIComponent(LANG)
+    +'&return_path='+encodeFilePath(FILE_PATH)
     +(data.readonly_failed
       ?'&ro='+encodeURIComponent(data.readonly_failed):'');
   return true;

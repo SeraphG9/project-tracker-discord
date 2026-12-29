@@ -122,15 +122,36 @@ let DATA=null, LANG=params.get('lang')==='en'?'en':'ja', FILTER='all', SECTION_F
 let TL_UNIT='week', TL_START=null, TL_VIEW=null, TL_SCROLL_LEFT=0;
 const TEAM_PAGES=['board','waiting','timeline','work','people','decisions'];
 const MINE_PAGES=['board','waiting','timeline','work'];
+// File folder path in the hash (#files/<encoded path>), so
+// returning from the edit page lands in the original folder.
+// The path is [{id,name},...] from the shared-drive root.
+function encodeFilePath(path){
+  const clean=(Array.isArray(path)?path:[]).slice(0,32)
+    .filter(f=>f&&f.id)
+    .map(f=>({id:String(f.id).slice(0,200),
+              name:String(f.name||'').slice(0,300)}));
+  return clean.length
+    ?encodeURIComponent(JSON.stringify(clean)):'';
+}
+function decodeFilePath(raw){
+  try{
+    const path=JSON.parse(decodeURIComponent(raw||''));
+    if(!Array.isArray(path)) return [];
+    return path.slice(0,32)
+      .filter(f=>f&&typeof f.id==='string'&&f.id)
+      .map(f=>({id:f.id.slice(0,200),
+                name:String(f.name||'').slice(0,300)}));
+  }catch(e){return [];}
+}
 // Legacy hashes (#board, #mine, #waiting, ...) land on the
 // corresponding scope/page.
 // Shareable ticket URLs: #team/board/ticket/<id> opens that ticket's
 // popup; .../ticket/<id>/comment/<n> also jumps to comment n.
 function routeFromHash(){
   const p=(location.hash||'').slice(1);
-  if(!p||p==='board') return ['team','board',null,null];
-  if(p==='waiting') return ['team','waiting',null,null];
-  if(p==='mine') return ['mine','board',null,null];
+  if(!p||p==='board') return ['team','board',null,null,[]];
+  if(p==='waiting') return ['team','waiting',null,null,[]];
+  if(p==='mine') return ['mine','board',null,null,[]];
   const parts=p.split('/');
   const [a,b]=parts;
   let scope='team',page='board';
@@ -143,9 +164,12 @@ function routeFromHash(){
   if(ti>=0&&parts[ti+1]) ticketId=Number(parts[ti+1])||null;
   const ci=parts.indexOf('comment');
   if(ci>=0&&parts[ci+1]) commentNum=Number(parts[ci+1])||null;
-  return [scope,page,ticketId,commentNum];
+  const filePath=a==='files'&&parts[1]
+    ?decodeFilePath(parts.slice(1).join('/')):[];
+  return [scope,page,ticketId,commentNum,filePath];
 }
-let [SCOPE,PAGE,HASH_TICKET,HASH_COMMENT]=routeFromHash();
+let [SCOPE,PAGE,HASH_TICKET,HASH_COMMENT,INITIAL_FILE_PATH]
+  =routeFromHash();
 // A DM reminder button's destination (in the launch custom_id)
 // is the initial route. It wins over any hash already on the
 // URL (2026-12-29: a relaunched Activity frame can still carry
@@ -167,8 +191,16 @@ const noWaitingFor=circle=>
   (PT_CONFIG.noWaitingCircles||[]).map(String).includes(String(circle||''));
 let NO_WAITING=noWaitingFor(CIRCLE);
 let OPEN_TICKET=null, OPEN_COMMENT=null;
-const hashFor=()=>'#'+SCOPE+'/'+PAGE
-  +(OPEN_TICKET?'/ticket/'+OPEN_TICKET+(OPEN_COMMENT?'/comment/'+OPEN_COMMENT:''):'');
+const hashFor=()=>{
+  if(SCOPE==='files'){
+    const path=(typeof FILE_PATH!=='undefined')
+      ?encodeFilePath(FILE_PATH):'';
+    return '#files'+(path?'/'+path:'');
+  }
+  return '#'+SCOPE+'/'+PAGE
+    +(OPEN_TICKET?'/ticket/'+OPEN_TICKET
+      +(OPEN_COMMENT?'/comment/'+OPEN_COMMENT:''):'');
+};
 // Hash is a shareable-URL nicety, never a precondition for
 // rendering: if history access throws inside the Activity
 // frame, navigation must still happen.

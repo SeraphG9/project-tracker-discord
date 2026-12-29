@@ -83,6 +83,48 @@ let TOKEN=frag.get('t')||sessionStorage.getItem('ptEditToken')||'';
 let CIRCLE=frag.get('circle')||sessionStorage.getItem('ptEditCircle')||'';
 if(TOKEN)sessionStorage.setItem('ptEditToken',TOKEN);
 if(CIRCLE)sessionStorage.setItem('ptEditCircle',CIRCLE);
+// Original folder in the file list, handed over at checkout so
+// check-in returns there. Absent/invalid means the top folder.
+function decodeReturnPath(raw){
+  try{
+    const path=JSON.parse(decodeURIComponent(raw||''));
+    if(!Array.isArray(path))return [];
+    return path.slice(0,32)
+      .filter(f=>f&&typeof f.id==='string'&&f.id)
+      .map(f=>({id:f.id.slice(0,200),
+                name:String(f.name||'').slice(0,300)}));
+  }catch(e){return [];}
+}
+let RETURN_PATH=[];
+if(frag.has('t')){
+  RETURN_PATH=decodeReturnPath(frag.get('return_path'));
+  sessionStorage.setItem('ptEditReturnPath',
+    JSON.stringify(RETURN_PATH));
+}else{
+  try{RETURN_PATH=decodeReturnPath(encodeURIComponent(
+    sessionStorage.getItem('ptEditReturnPath')||'[]'));}
+  catch(e){RETURN_PATH=[];}
+}
+function filesUrl(){
+  const q=new URLSearchParams(location.search);
+  if(CIRCLE&&!q.get('circle'))q.set('circle',CIRCLE);
+  const path=RETURN_PATH.length
+    ?'/'+encodeURIComponent(JSON.stringify(RETURN_PATH)):'';
+  // A copy of this page served from the API host returns to
+  // the configured frontend; the frontend copy stays relative
+  // so Activity parameters and origin are preserved.
+  const cfg=window.PROJECT_TRACKER_CONFIG||{};
+  try{
+    if(cfg.frontendUrl&&cfg.editPageUrl
+        &&new URL(cfg.editPageUrl).origin===location.origin
+        &&location.pathname.endsWith('project-tracker-edit.html')){
+      const url=new URL(cfg.frontendUrl);
+      url.search=q.toString();url.hash='files'+path;
+      return url.toString();
+    }
+  }catch(e){}
+  return 'index.html?'+q.toString()+'#files'+path;
+}
 history.replaceState(null,'',location.pathname+location.search);
 const T={
 ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開く。',folderIntroShort:'保存先フォルダを選んで書き出す。',noFsaShort:'ダウンロードして編集し、下へドロップする。',folderNoFsaShort:'ZIPを展開して編集し、下へドロップする。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件ある。Driveから直接編集可。',title:'チェックアウトして編集',expired:'期限切れ。Activityから開き直す。',
@@ -92,7 +134,7 @@ written:'書き出しました。アプリで開いて編集し、保存する�
 watching:'変更を監視中（保存するとDriveへ反映されます）',
 syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
-overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。ロックは解除されています。このページは閉じて大丈夫です。',confirmCheckin:'チェックインする？一時コピーを削除し、ロックを解除する。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
+overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインした。元のフォルダへ戻る。',confirmCheckin:'チェックインする？一時コピーを削除し、ロックを解除する。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
 noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映する（何度でも反映できます）。',
 download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きた。もう一度試す。',networkError:'通信に失敗した。もう一度試す。',
@@ -112,7 +154,7 @@ written:'Written. Open it in your app, edit and save; changes are being watched.
 watching:'Watching for changes (saving reflects back to Drive)',
 syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
-overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in; the lock is released. You can close this page.',confirmCheckin:'Check in? The temporary copy is deleted and the lock released.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
+overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Returning to the original folder.',confirmCheckin:'Check in? The temporary copy is deleted and the lock released.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
 noFsa:'This browser cannot choose a save location or watch the file. Download it, edit, then drop the saved file below to reflect it (as many times as you like).',
 download:'Download',drop:'Drop the edited file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Server error. Try again.',networkError:'Network error. Try again.',
@@ -136,9 +178,7 @@ function setIntro(short,detail){
   else d.hidden=true;
 }
 {const back=$('back');back.textContent=T.back;
- const q=new URLSearchParams(location.search);
- if(CIRCLE&&!q.get('circle'))q.set('circle',CIRCLE);
- back.href='index.html?'+q.toString()+'#files';}
+ back.href=filesUrl();}
 const esc=s=>String(s??'').replace(/[&<>"]/g,
   c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function log(msg,warn){
@@ -285,6 +325,7 @@ function sessionLost(e){
   ended=true;handle=null;folderWritten=false;
   sessionStorage.removeItem('ptEditToken');
   sessionStorage.removeItem('ptEditCircle');
+  sessionStorage.removeItem('ptEditReturnPath');
   $('actions').innerHTML='';$('drop').hidden=true;
   log((e&&e.detail)||T.sessionLost,true);
 }
@@ -360,6 +401,7 @@ function endButton(){
     ended=true;
     sessionStorage.removeItem('ptEditToken');
     sessionStorage.removeItem('ptEditCircle');
+    sessionStorage.removeItem('ptEditReturnPath');
     $('actions').innerHTML='';$('drop').hidden=true;
     log(T.ended);
     // Delete the temporary copy (best effort: browsers
@@ -377,6 +419,9 @@ function endButton(){
     }catch(e){}
     handle=null;dirRoot=null;folderWritten=false;
     log(deleted?T.deletedCopy:T.manualDelete,!deleted);
+    try{sessionStorage.setItem('ptFileNotice',
+      deleted?'checkedIn':'manualDelete');}catch(e){}
+    location.href=filesUrl();
   };
   $('actions').appendChild(btn);
 }

@@ -40,8 +40,16 @@ function render(){
   if(tlSc) tlSc.scrollLeft=TL_SCROLL_LEFT;
 }
 window.addEventListener('hashchange',()=>{
-  const [scope,page,ticketId,commentNum]=routeFromHash();
-  if(scope!==SCOPE||page!==PAGE){SCOPE=scope;PAGE=page;if(DATA)render();}
+  const [scope,page,ticketId,commentNum,filePath]=routeFromHash();
+  const pathChanged=scope==='files'
+    &&JSON.stringify(filePath)!==JSON.stringify(FILE_PATH);
+  if(pathChanged){
+    FILE_PATH=filePath;FILES_DATA=null;FILES_ERROR='';
+    if(DATA)loadFiles();
+  }
+  if(scope!==SCOPE||page!==PAGE||pathChanged){
+    SCOPE=scope;PAGE=page;if(DATA)render();
+  }
   if(!DATA) return;
   if(ticketId&&ticketId!==OPEN_TICKET) openDetail(ticketId,commentNum);
   else if(ticketId&&commentNum&&commentNum!==OPEN_COMMENT){
