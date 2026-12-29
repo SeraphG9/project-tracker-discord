@@ -1,0 +1,12 @@
+Options +ExecCGI
+AddHandler cgi-script .cgi
+DirectoryIndex project-tracker.cgi
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ project-tracker.cgi/$1 [L,QSA]
+# SetEnv CIRCLE furenzuiro
+# SetEnv CORS_ORIGIN https://<github-user>.github.io
+# Discord login + Bnder key: put secrets in ~/project-tracker/.env
+# (outside docroot, chmod 600), never in this file or the repo.
+# DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET / SESSION_SECRET /
+# DISCORD_REDIRECT_URI=https://example.com/api/project-tracker/auth/callback

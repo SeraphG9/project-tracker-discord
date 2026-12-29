@@ -1,0 +1,116 @@
+# Project Tracker
+
+Discordの中で完結する、チーム向けタスク管理ツールです。Discord Activityとして起動し、チケット（ボード／タイムライン／作業一覧）、チームで相談（議題）、メンバー・組織図、Google Drive共有ドライブのファイル管理（プレビュー、チェックアウト／チェックイン編集）までを1つの画面で扱います。
+
+設計の中心にある考え方:
+
+- 人間が自分の立ち位置と全体の目標を即座に理解・調整するためのツールであること
+- 担当未定は未定のまま置く。共同決定を個人の未完了タスクに変換しない
+- 沈黙は同意ではない。期限のないものに勝手な期限を付けない
+- 監視ツールにしない
+
+デプロイは各チームが自分のサーバーにセルフホスト（オンプレ）する形を前提にしています。1デプロイで複数Discordサーバーを扱うことも、1サーバーに固定することもできます。
+
+## 構成
+
+```
+frontend/   静的SPA（GitHub Pages等の静的ホスティング、またはbackendが配信）
+backend/    Python標準ライブラリのみのAPIサーバー（SQLite、依存パッケージなし）
+deploy/     CGI入口、Cloudflare Worker（Interactions受け口）、運用スクリプト
+tests/      セットアップ・設定移行のモック検証
+```
+
+バックエンドはPython 3.10以降の標準ライブラリだけで動きます。データはSQLite（サーバーごとに1DB）と、ドキュメントルート外に置く `.env` に入ります。
+
+## セルフホスト手順
+
+### 1. Discordアプリケーションを作る
+
+[Discord Developer Portal](https://discord.com/developers/applications) でアプリケーションを作成し、以下を設定します。
+
+- **Bot**: Botユーザーを作成し、Server Members intentを有効化。トークンを控える
+- **OAuth2 → Redirects**: `https://<あなたのAPIドメイン>/api/project-tracker/auth/callback` と、プレースホルダとして `https://127.0.0.1` を追加
+- **Activities → URL Mappings**:
+  - PREFIX `/pt` → TARGET `<あなたのAPIドメイン>/api/project-tracker`
+  - PREFIX `/gdrive` → TARGET `www.googleapis.com`（ファイルの直接アップロード用）
+  - PREFIX `/` → TARGET `<フロントエンドのホスト>`（例: `<user>.github.io/project-tracker`）
+- **General Information**: Public Keyを控える。Interactions Endpoint URLは手順4で設定
+
+### 2. バックエンドを配置する
+
+選択肢は3つあります。
+
+**A. 共有ホスティング（CGI）**
+`backend/` と `data/` をドキュメントルート外（例: `~/project-tracker/`）に置き、`deploy/project-tracker.cgi` を `<docroot>/api/project-tracker/` に置いて実行権限を付けます。`.env` はドキュメントルート外に置き、権限600にします。
+
+**B. 常駐プロセス**
+```bash
+cp .env.example .env   # 編集する
+python3 backend/app.py # 127.0.0.1:8765 で待ち受け。前にTLSリバースプロキシを置く
+```
+
+**C. Docker**
+```bash
+docker build -t project-tracker .
+docker run -d -p 8765:8765 -v pt-data:/data --env-file .env project-tracker
+```
+
+### 3. フロントエンドを配置する
+
+`frontend/` を静的ホスティング（GitHub Pages等）に置きます。APIの場所は `frontend/app.js` の `API_BASE` 既定値を自分のAPIに書き換えるか、読み込み前に `window.PROJECT_TRACKER_API_BASE` を設定してください。Activity内では `/pt` マッピング経由でAPIに届きます。
+
+`frontend/privacy.html` と `frontend/terms.html` の運営者名・問い合わせ先は、自分のデプロイ用に書き換えてください。
+
+### 4. Interactionsエンドポイント
+
+起動ボタンと `/project-tracker-setup` コマンドは、DiscordからのInteractionsを受けます。2つの経路があります。
+
+- APIサーバーが直接受ける: Developer PortalのInteractions Endpoint URLに `https://<あなたのAPIドメイン>/api/project-tracker/interactions` を設定
+- ホスティング側のbotチェック等でDiscordのPINGが届かない場合: `deploy/interactions-worker.js` をCloudflare Workerとしてデプロイし、そのURLをInteractions Endpointに設定（Workerが署名検証してPINGに応答し、セットアップコマンドをoriginへ転送します）
+
+スラッシュコマンドの登録は `deploy/register-commands.py` を一度実行します。
+
+### 5. サーバーへ導入する
+
+1. Botを対象サーバーへ招待する（`bot` + `applications.commands` スコープ。権限: チャンネルを見る、メッセージを送信、メッセージ履歴を読む、埋め込みアクティビティを使う、公開スレッドの作成、スレッドでメッセージを送信、ファイルを添付、埋め込みリンク）
+2. サーバー管理者が、設置したいチャンネルで `/project-tracker-setup` を実行する
+3. そのサーバーのIDで自動登録され、説明メッセージと起動ボタンが投稿・ピン留めされます。再実行時は既存設定を壊さず説明メッセージを更新します
+
+### 6. 任意機能の設定（管理者設定タブから）
+
+以下は起動後の「管理者設定」タブでサーバーごとに設定できます。未設定でもチケット管理は使えます。
+
+- **Google Driveファイルタブ**: Google Cloudでサービスアカウントを作り、キーJSONをドキュメントルート外に置いて `GOOGLE_SERVICE_ACCOUNT_FILE` を設定。対象の共有ドライブにサービスアカウントをコンテンツ管理者として追加し、管理者設定で共有ドライブIDを設定
+- **Bnder連携**（任意）: BnderのAPIキーを設定するとチケットが双方向同期されます。未設定の場合は催促DMをProject Trackerが肩代わりします
+- 議題フォーラム、メンバーとして数えるロール、マネージャー／管理者ロール、ナレッジベースURL、DMリマインドの有効／無効
+
+DMリマインドの定期実行には `deploy/dm-reminders.py` をcron等で回してください。
+
+## 環境変数
+
+アプリ単位の設定です。サーバー単位の設定（Bnder APIキー、ロール、共有ドライブ等）は各サーバーのDBに入り、管理者設定タブから変更します。雛形は `.env.example` を参照。
+
+| 変数 | 用途 |
+|---|---|
+| `PORT` / `HOST` | 常駐プロセス時の待ち受け（既定 8765 / 127.0.0.1） |
+| `DATA_DIR` | DB等の保存先 |
+| `CIRCLE` | このデプロイを1サーバー（guild ID）に固定する |
+| `FRONTEND_URL` / `FRONTEND_ORIGINS` | フロントエンドのURLとCORS許可オリジン |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discordログイン／Activity認証 |
+| `DISCORD_PUBLIC_KEY` | Interactions署名検証 |
+| `DISCORD_BOT_TOKEN` | メンバー一覧、議題作成、DM送信 |
+| `DISCORD_REDIRECT_URI` | OAuthコールバックURL |
+| `SESSION_SECRET` | セッション署名（ランダムな長い文字列） |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | Drive連携用サービスアカウントキー（任意） |
+
+旧形式のguild別JSONマップ（`BNDER_API_KEYS`、`TEAM_ROLE_IDS` 等）も移行用フォールバックとして一度だけ読みます。
+
+## セキュリティ上の注意
+
+- `.env`、サービスアカウントキー、DBはドキュメントルート外に置き、権限を絞ること。リポジトリにコミットしないこと（`.gitignore` 済み）
+- サーバーID（guild ID）は識別子であって認証ではありません。閲覧はIDを知っていれば可能で、編集はDiscord認証済みメンバーに限られます。公開範囲を絞りたい場合は `CIRCLE` 固定と、ホスティング側のアクセス制限を併用してください
+- チェックアウト中のDrive読み取り専用は、編集権限を持つ人がDrive側で外せます。外された場合は強制解除として検知し、理由を本人へ通知します
+
+## ライセンス
+
+MIT License（`LICENSE` 参照）。同梱の第三者コンポーネント（PDF.js、mammoth.js、SheetJS、Discord Embedded App SDK）は各自のライセンスに従います（`NOTICE` 参照）。

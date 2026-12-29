@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>プライバシーポリシー / Privacy Policy — project-tracker</title>
+<style>
+:root{--paper:#faf8f3;--ink:#1b1815;--muted:#655c4f;--rule:#ddd5c7;--indigo:#2e4057;
+--serif:"Hiragino Mincho ProN","Yu Mincho",YuMincho,Georgia,serif;
+--sans:"Avenir Next","Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.75}
+header{border-bottom:2px solid var(--ink);padding:14px 20px 10px;display:flex;gap:18px;flex-wrap:wrap;align-items:baseline}
+header .brand{font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-decoration:none}
+nav{margin-left:auto;display:flex;gap:16px;flex-wrap:wrap}nav a{color:var(--indigo)}
+main{max-width:860px;margin:auto;padding:28px 20px 72px}
+h1{font-family:var(--serif);font-size:30px;line-height:1.35;margin:0 0 6px}
+h2{font-family:var(--serif);font-size:21px;margin:38px 0 8px;padding-top:20px;border-top:1px solid var(--rule)}
+h3{font-size:16px;margin:24px 0 4px}p,li{max-width:72ch}ul{padding-left:1.35em}.meta{color:var(--muted);margin-top:0}
+.lang{margin-top:56px;padding-top:8px;border-top:2px solid var(--ink)}a{color:var(--indigo)}code{font-family:var(--mono);font-size:.92em}
+footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<a id="backLink" href="./">← 戻る / Back</a>
+<a class="brand" href="./">project-tracker</a>
+<nav aria-label="Legal">
+<a href="#ja">日本語</a><a href="#en">English</a><a href="terms.html">利用規約 / Terms of Service</a>
+</nav>
+</header>
+<main>
+<section id="ja" lang="ja">
+<h1>プライバシーポリシー</h1>
+<p class="meta">最終更新日：2026年12月28日<br>運営者：the representative（project-tracker運営者）</p>
+
+<p>本ポリシーは、Discord ActivityおよびWebブラウザで提供するプロジェクト管理アプリ「project-tracker」（以下「本アプリ」）における情報の取扱いを説明します。</p>
+
+<h2>1. 取得する情報</h2>
+<h3>Discordから取得する情報</h3>
+<p>本アプリは、Discord OAuthの <code>identify</code>、<code>guilds</code>、<code>guilds.members.read</code> スコープを使用します。認証時に次の情報を取得します。</p>
+<ul>
+<li>DiscordユーザーID、ユーザー名、表示名、アバター情報</li>
+<li>参加しているDiscordサーバーの一覧。ただし、本アプリが対象とするサークルのサーバーIDだけをセッションに保持します</li>
+<li>対象サーバーにおけるあなたのロールID</li>
+</ul>
+<p>OAuthの認可コードとアクセストークンは、Discordでの認証およびEmbedded App SDKの認証完了のために一時的に使用します。アクセストークンは本アプリのデータベースに保存しません。メールアドレスやパスワードは取得しません。</p>
+<p>サーバー管理者がbot連携を設定している場合、本アプリは対象サーバーのメンバー情報（ユーザーID、名前、ユーザー名、ロール、アバターURL）と、設定されたフォーラムのスレッド情報（タイトル、説明、画像URL、状態など）を取得して表示・同期することがあります。</p>
+
+<h3>利用者が入力・作成する情報</h3>
+<ul>
+<li>チケット、マイルストーン、コメント、担当者、期限、説明などのプロジェクト情報</li>
+<li>組織図におけるセクション、リーダー、代表者、所属、役割</li>
+<li>担当依頼、チームで相談する議題の状態、表示や連携に関する設定</li>
+<li>コメント投稿者のDiscordユーザーIDと表示名（Bnder上では連携用アカウントから投稿される場合があるため、実際の投稿者を表示するために保持します。Bnder未導入のサーバーでは、コメント本文も本アプリに保存します）</li>
+</ul>
+
+<h3>Bnderから取得する情報</h3>
+<p>Bnder連携が設定されているサーバーでは、プロジェクト、タスク、マイルストーン、コメント、メンバー情報（メンバーID、名前、ユーザー名）をBnder APIから取得し、本アプリと同期します。</p>
+
+<h3>技術情報</h3>
+<p>本アプリ自体は広告、行動追跡、アナリティクスを使用しません。ただし、GitHub Pages、the hosting provider、Cloudflare、Discord、Bnderなどの提供事業者が、サービス提供、セキュリティ、不正利用防止のためにIPアドレス、ブラウザ情報、アクセスログ等を処理する場合があります。各事業者における取扱いは、それぞれのプライバシーポリシーに従います。</p>
+
+<h2>2. 利用目的</h2>
+<ul>
+<li>Discordアカウントによる本人確認と、サーバー参加・ロールに基づく権限判定</li>
+<li>利用者本人の作業、担当、所属、役割の表示</li>
+<li>プロジェクト、チケット、マイルストーン、議題等の表示、編集、同期</li>
+<li>BnderおよびDiscordとの連携</li>
+<li>担当依頼中や期限など、Bnderの通知でまかなえない事項について、DiscordのDMでリマインドを送ること。Bnder未導入のサーバーでは、担当割当・コメント・マイルストーンについても本アプリからDMを送ること（サーバー管理者が無効にできます）</li>
+<li>不正アクセスや誤操作の防止、障害対応、サービス運営</li>
+</ul>
+
+<h2>3. 保存場所と保存期間</h2>
+<p>プロジェクト情報、組織図、設定、同期用キャッシュ等は、the hosting provider上のサーバーにあるサークルごとのSQLiteデータベースに保存されます。DiscordおよびBnderのメンバー情報のキャッシュは、原則として約1時間ごとに更新・置換されます。</p>
+<p>その他の情報は、利用者または管理者が削除するまで、または本アプリの運営に必要でなくなるまで保持します。削除後も、バックアップ内に一定期間残る場合があります。</p>
+<p>「自分の作業」に追加する個人タスクは、利用端末のブラウザ内（localStorage）にのみ保存され、本アプリのサーバーには送信されません。ブラウザのサイトデータを削除すると消去できます。</p>
+
+<h2>4. Cookie等</h2>
+<p>本アプリはログイン状態を維持するため、<code>pt_session</code> というCookieを使用します。このCookieには、DiscordユーザーID、ユーザー名、表示名、アバターURL、対象サーバーID、対象サーバーでのロールID、有効期限が署名付きで含まれます。サーバー側に別途セッションストアは持ちません。</p>
+<p>Cookieの有効期間は最長30日です。本番環境では <code>HttpOnly</code>、<code>Secure</code>、<code>SameSite=None</code> を設定し、Discord Activity内では <code>Partitioned</code> とActivity用ドメインも設定します。ブラウザでCookieを削除またはブロックすると、編集や本人向け表示が利用できなくなる場合があります。</p>
+<p>また、古いセッションを更新したことを記録するため、ブラウザのsessionStorageを一時的に使用する場合があります。</p>
+
+<h2>5. 情報の公開範囲</h2>
+<p>本アプリの閲覧は、対象サークルを指定するURLを知っている人がブラウザから行える場合があります。そのため、チケット、担当者、組織図、議題などに入力した情報は、想定したメンバー以外にも見える可能性があります。パスワード、APIキー、住所、電話番号などの秘密情報や個人情報は入力しないでください。</p>
+<p>編集、作成、削除などの操作は、Discordで認証され、対象サーバーに参加している利用者等に制限されます。権限の範囲はサーバーやロール設定により異なります。</p>
+
+<h2>6. 第三者への提供・外部サービスとの連携</h2>
+<p>運営者は、利用者の情報を販売せず、広告目的で第三者に提供しません。ただし、本アプリの機能提供に必要な範囲で、次のサービスへ情報が送信される、または次のサービスから情報が取得されます。</p>
+<ul>
+<li><strong>Discord</strong>：認証、サーバー参加・ロールの確認、議題スレッドの表示・作成・編集、リマインドのDM送信</li>
+<li><strong>Bnder</strong>：プロジェクト、タスク、マイルストーン、コメント、メンバーの同期</li>
+<li><strong>GitHub Pages</strong>：フロントエンドの配信</li>
+<li><strong>the hosting provider</strong>：APIとデータベースのホスティング</li>
+<li><strong>Cloudflare</strong>：ネットワーク配信とセキュリティ</li>
+</ul>
+<p>法令に基づく場合、利用者や第三者の権利・安全を守るために必要な場合にも、必要な範囲で情報を開示することがあります。</p>
+
+<h2>7. 利用者の権利と問い合わせ</h2>
+<p>本アプリに保存された自分の情報について、確認、訂正、削除等を希望する場合は、運営者へ連絡してください。一般的な問い合わせは <a href="https://github.com/<owner>/project-tracker/issues">GitHubリポジトリのIssues</a> で受け付けます。Issuesは公開されるため、個人情報や秘密情報を投稿しないでください。個人情報に関する依頼は、利用しているDiscordサーバーの管理者を通じて運営者へ連絡してください。</p>
+<p>Discordとの連携は、Discordの「ユーザー設定」から認可済みアプリを取り消すことで解除できます。連携を解除しても、本アプリやBnderに既に保存されたプロジェクト情報が自動的に削除されるとは限りません。</p>
+
+<h2>8. 安全管理</h2>
+<p>運営者は、秘密情報をフロントエンドに置かない、編集操作に認証と権限判定を要求する、データベースを公開ディレクトリ外に置くなど、合理的な安全管理措置を講じます。ただし、インターネット上の通信や保存について完全な安全を保証するものではありません。</p>
+
+<h2>9. 未成年者の利用</h2>
+<p>本アプリは、DiscordおよびBnderの利用条件を満たす利用者を対象とします。未成年者は、保護者の同意など、居住地の法令や各サービスの規約で必要とされる条件を満たしたうえで利用してください。</p>
+
+<h2>10. 本ポリシーの変更</h2>
+<p>本ポリシーは、機能、連携先、法令等の変更に応じて更新される場合があります。重要な変更は、本ページへの掲載その他合理的な方法で通知します。更新後に本アプリを利用した場合、更新後のポリシーに同意したものとみなします。</p>
+</section>
+
+<section id="en" class="lang" lang="en">
+<h1>Privacy Policy</h1>
+<p class="meta">Last updated: December 28, 2026<br>Operator: the representative (operator of project-tracker)</p>
+
+<p>This policy explains how project-tracker (the “App”), a project-management application provided as a Discord Activity and in a web browser, handles information.</p>
+
+<h2>1. Information We Collect</h2>
+<h3>Information from Discord</h3>
+<p>The App uses the Discord OAuth scopes <code>identify</code>, <code>guilds</code>, and <code>guilds.members.read</code>. During authentication, it obtains:</p>
+<ul>
+<li>Your Discord user ID, username, display name, and avatar information</li>
+<li>The list of Discord servers you belong to; only the IDs of servers configured for the App are retained in the session</li>
+<li>Your role IDs in those configured servers</li>
+</ul>
+<p>The OAuth authorization code and access token are used temporarily to authenticate with Discord and complete authentication in the Embedded App SDK. The access token is not stored in the App database. We do not collect your email address or password.</p>
+<p>If a server administrator configures bot integration, the App may obtain and synchronize member information for the relevant server (user ID, name, username, roles, and avatar URL) and thread information from a configured forum (such as title, description, image URL, and status).</p>
+
+<h3>Information You Enter or Create</h3>
+<ul>
+<li>Project information such as tickets, milestones, comments, assignees, deadlines, and descriptions</li>
+<li>Organization-chart information such as sections, leaders, representatives, memberships, and roles</li>
+<li>Assignment requests, discussion-topic states, and display or integration settings</li>
+<li>The Discord user ID and display name of a comment author, retained so the actual author can be shown when the comment is posted to Bnder through an integration account</li>
+</ul>
+
+<h3>Information from Bnder</h3>
+<p>For servers with Bnder integration, the App obtains and synchronizes projects, tasks, milestones, comments, and member information (member ID, name, and username) through the Bnder API.</p>
+
+<h3>Technical Information</h3>
+<p>The App itself does not use advertising, behavioral tracking, or analytics. However, providers such as GitHub Pages, the hosting provider, Cloudflare, Discord, and Bnder may process IP addresses, browser information, and access logs to provide their services, maintain security, and prevent abuse. Their handling is governed by their own privacy policies.</p>
+
+<h2>2. How We Use Information</h2>
+<ul>
+<li>To identify you through your Discord account and determine permissions based on server membership and roles</li>
+<li>To display your work, assignments, section memberships, and roles</li>
+<li>To display, edit, and synchronize projects, tickets, milestones, and discussion topics</li>
+<li>To integrate with Bnder and Discord</li>
+<li>To send Discord DM reminders about assignment-pending items and deadlines that Bnder's notifications cannot cover, and, on servers where Bnder is not introduced, about assignments, comments and milestones as well (a server administrator can turn this off)</li>
+<li>To prevent unauthorized access and mistakes, respond to failures, and operate the App</li>
+</ul>
+
+<h2>3. Storage and Retention</h2>
+<p>Project information, organization charts, settings, and synchronization caches are stored in per-circle SQLite databases on a server hosted by the hosting provider. Cached Discord and Bnder member information is generally refreshed and replaced about once per hour.</p>
+<p>Other information is retained until deleted by a user or administrator, or until it is no longer needed to operate the App. Deleted information may remain in backups for a limited period.</p>
+<p>Personal tasks added under “My Work” are stored only in your browser on your device (localStorage) and are not sent to the App server. You can erase them by clearing the site data in your browser.</p>
+
+<h2>4. Cookies and Similar Technologies</h2>
+<p>The App uses a cookie named <code>pt_session</code> to maintain your signed-in state. It contains a signed record of your Discord user ID, username, display name, avatar URL, configured server IDs, role IDs in those servers, and an expiry time. There is no separate server-side session store.</p>
+<p>The cookie lasts for up to 30 days. In production it is set with <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=None</code>; inside the Discord Activity it also uses <code>Partitioned</code> and the Activity domain. If you delete or block cookies, editing and personalized views may not work.</p>
+<p>The App may also temporarily use sessionStorage to remember that an older session has been refreshed.</p>
+
+<h2>5. Visibility of Information</h2>
+<p>A person who knows a URL identifying a circle may be able to view the App in a browser. Information entered in tickets, assignments, organization charts, and discussion topics may therefore be visible to people beyond the intended members. Do not enter passwords, API keys, addresses, phone numbers, or other secrets or personal information.</p>
+<p>Creating, editing, and deleting information is restricted to users authenticated through Discord who belong to the relevant server, subject to server and role settings.</p>
+
+<h2>6. Sharing and External Services</h2>
+<p>We do not sell user information or share it with third parties for advertising. Information is sent to or obtained from the following services only as needed to provide the App:</p>
+<ul>
+<li><strong>Discord</strong>: authentication, server-membership and role checks, displaying, creating and editing discussion threads, and sending reminder DMs</li>
+<li><strong>Bnder</strong>: synchronizing projects, tasks, milestones, comments, and members</li>
+<li><strong>GitHub Pages</strong>: delivering the frontend</li>
+<li><strong>the hosting provider</strong>: hosting the API and databases</li>
+<li><strong>Cloudflare</strong>: network delivery and security</li>
+</ul>
+<p>We may also disclose information as required by law or as reasonably necessary to protect the rights and safety of users or third parties.</p>
+
+<h2>7. Your Rights and Contact</h2>
+<p>To request access to, correction of, or deletion of your information stored in the App, contact the operator. General inquiries are accepted through the <a href="https://github.com/<owner>/project-tracker/issues">GitHub repository Issues</a>. Issues are public, so do not post personal information or secrets there. For requests involving personal information, contact the operator through an administrator of the Discord server you use.</p>
+<p>You can revoke the App’s Discord authorization in Discord User Settings. Revoking authorization does not necessarily delete project information already stored in the App or Bnder.</p>
+
+<h2>8. Security</h2>
+<p>We take reasonable security measures, including keeping secrets out of the frontend, requiring authentication and permission checks for editing, and storing databases outside the public web directory. No method of internet transmission or storage can be guaranteed to be completely secure.</p>
+
+<h2>9. Minors</h2>
+<p>The App is intended for users who satisfy the terms of Discord and Bnder. Minors must meet any parental-consent or other requirements imposed by applicable law and those services.</p>
+
+<h2>10. Changes to This Policy</h2>
+<p>We may update this policy when features, integrations, or laws change. Material changes will be announced on this page or by another reasonable method. Continued use of the App after an update constitutes acceptance of the updated policy.</p>
+</section>
+</main>
+<footer>project-tracker · <a href="terms.html">利用規約 / Terms of Service</a></footer>
+<script>
+// Back link points at the page you came from (the app, with its
+// circle/Activity parameters), not just the site root.
+(function(){
+  var back='';
+  try{
+    if(document.referrer&&document.referrer!==location.href) back=document.referrer;
+    else back=sessionStorage.getItem('pt-return')||'';
+  }catch(e){}
+  if(!back) back='./';
+  document.querySelectorAll('#backLink,.brand').forEach(function(a){a.href=back;});
+})();
+</script>
+<script>
+// Inside the Discord Activity external links do nothing as plain
+// anchors; route them through the SDK's openExternalLink, which
+// opens them in the device browser. Internal links stay in-frame.
+(function(){
+  var inDiscord=/[?&]frame_id=/.test(location.search)
+    ||/\.discordsays\.com$/.test(location.hostname);
+  if(!inDiscord) return;
+  var ready=null;
+  function ensureSdk(){
+    if(ready) return ready;
+    ready=new Promise(function(resolve,reject){
+      var s=document.createElement('script');
+      s.src='discord-sdk.bundle.js';
+      s.onload=resolve; s.onerror=reject;
+      document.head.appendChild(s);
+    }).then(function(){
+      var sdk=new window.DiscordSDK('<application_id>');
+      return sdk.ready().then(function(){return sdk;});
+    });
+    return ready;
+  }
+  document.addEventListener('click',function(event){
+    if(event.defaultPrevented) return;
+    var a=event.target&&event.target.closest
+      ?event.target.closest('a[href]'):null;
+    if(!a) return;
+    var href=a.getAttribute('href')||'';
+    if(!href||href.charAt(0)==='#') return;
+    var url;
+    try{url=new URL(a.href);}catch(e){return;}
+    if(url.origin===location.origin){
+      if(/\.html$/.test(url.pathname)&&!url.search&&location.search){
+        event.preventDefault();
+        location.href=url.pathname+location.search;
+      }
+      return;
+    }
+    if(url.protocol!=='http:'&&url.protocol!=='https:') return;
+    event.preventDefault();
+    ensureSdk().then(function(sdk){
+      return sdk.commands.openExternalLink({url:url.href});
+    }).catch(function(){window.open(url.href,'_blank','noopener');});
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>project-tracker — Edit on Device</title>
+<style>
+:root{--paper:#faf8f3;--ink:#1b1815;--muted:#655c4f;--rule:#ddd5c7;
+--accent:#bc3a24;--indigo:#2e4057;
+--serif:"Hiragino Mincho ProN","Yu Mincho",YuMincho,Georgia,serif;
+--sans:"Avenir Next","Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{font-family:var(--sans);margin:0;background:var(--paper);
+color:var(--ink);font-size:15px;line-height:1.6}
+main{max-width:720px;margin:auto;padding:28px 20px 64px}
+h1{font-family:var(--mono);font-size:13px;font-weight:400;
+letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h2{font-family:var(--serif);font-size:24px;margin:4px 0;word-break:break-all}
+.meta{color:var(--muted);font-size:13px}
+.card{border-top:2px solid var(--ink);padding:16px 0}
+button{font:inherit;cursor:pointer;background:var(--ink);color:var(--paper);
+border:1px solid var(--ink);padding:8px 16px;margin:6px 8px 6px 0}
+button.secondary{background:transparent;color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.bar{height:12px;background:#e7e0d2;margin:8px 0;display:none}
+.bar>div{height:100%;width:0;background:var(--indigo);transition:width .2s}
+#log{font-family:var(--mono);font-size:13px;padding-left:0;list-style:none}
+#log li{border-bottom:1px solid var(--rule);padding:4px 0}
+.warn{color:var(--accent);font-weight:700}
+.drop{border:2px dashed var(--rule);padding:18px;text-align:center;
+color:var(--muted);margin:12px 0}
+.drop.over{border-color:var(--indigo);color:var(--ink)}
+</style></head>
+<body><main>
+<h1>project-tracker</h1>
+<h2 id="title">…</h2>
+<p class="meta" id="meta"></p>
+<section class="card">
+<p id="intro"></p>
+<div id="actions"></div>
+<div class="bar" id="bar"><div id="barFill"></div></div>
+<p class="meta" id="progress"></p>
+<div class="drop" id="drop" hidden></div>
+<ul id="log"></ul>
+</section>
+</main>
+<script>
+'use strict';
+// Edit session page (2026-12-29). Opened from the Discord
+// Activity in the device browser, where File System Access is
+// available: write the Drive file to a chosen location, watch
+// it, and reflect every save back to Drive automatically.
+// The one-file token arrives in the fragment, is removed from
+// the address bar at once, and is kept only in sessionStorage.
+const API='https://example.com/api/project-tracker';
+const params=new URLSearchParams(location.search);
+const frag=new URLSearchParams(location.hash.slice(1));
+const LANG=(frag.get('lang')||params.get('lang'))==='en'?'en':'ja';
+document.documentElement.lang=LANG;
+let TOKEN=frag.get('t')||sessionStorage.getItem('ptEditToken')||'';
+let CIRCLE=frag.get('circle')||sessionStorage.getItem('ptEditCircle')||'';
+if(TOKEN)sessionStorage.setItem('ptEditToken',TOKEN);
+if(CIRCLE)sessionStorage.setItem('ptEditCircle',CIRCLE);
+history.replaceState(null,'',location.pathname);
+const T={
+ja:{title:'チェックアウトして編集',expired:'編集セッションの期限が切れているか、終了しています。DiscordのActivityから「チェックアウトして編集」を開き直してください。',
+intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開いてください。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押してください。',
+write:'保存先を選んで書き出す',downloading:'Driveから取得しています…',
+written:'書き出しました。アプリで開いて編集し、保存してください。変更を監視しています。',
+watching:'変更を監視中（保存するとDriveへ反映されます）',
+syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
+conflict:'Drive側が先に変更されています。上書きして反映しますか？',
+overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。ロックは解除されています。このページは閉じて大丈夫です。',confirmCheckin:'チェックインしますか？最後の保存をDriveへ反映し、Driveの読み取り専用とロックを解除して、端末の一時コピーを削除します。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除してください。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認して下さい。再開する場合はActivityからチェックアウトし直してください。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
+noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映してください（何度でも反映できます）。',
+download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
+reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',
+expires:'セッション期限',keepOpen:'編集が終わるまでこのページを開いたままにしてください。閉じてもチェックアウトは残ります（自動反映は止まります）。再開やチェックインはファイル一覧からできます。',
+direct:'直接送信',relay:'中継送信',
+folderIntro:'チェックアウト中です（配下も含め、他の人は編集できません）。保存先フォルダを選ぶと、このフォルダの中身を構造ごと書き出します（選んだ場所の中に同名フォルダを作ります）。このページを開いている間、変更・新規ファイル・新規サブフォルダはDriveへ自動で反映されます。削除はDriveへ反映されません。終わったら「完了（チェックイン）」を押してください。',
+folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。フォルダ内のファイルをアプリで編集して保存してください。変更を監視しています。',
+folderMeta:'件のファイル',skipped:'書き出し対象外（100MB超またはGoogleドキュメント等）',
+newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フォルダをDriveへ反映しました',
+deletedNote:'端末側で削除されましたが、Driveへは反映しません',
+zipDownload:'ZIPでダウンロード',folderNoFsa:'このブラウザではフォルダの保存先選択と自動監視が使えません。ZIPでダウンロードして展開・編集し、変更したファイルやフォルダを下の欄へドロップして反映してください（何度でも反映できます。削除は反映されません）。',
+folderDrop:'変更したファイル／フォルダをここへドロップ、またはクリックして選択'},
+en:{title:'Check Out and Edit',expired:'This edit session has expired or ended. Open Check Out and Edit again from the Discord Activity.',
+intro:'Checked out (other people cannot edit it). Choose where to save the file, then open it with the app associated with its extension. While this page stays open, every save is reflected back to Drive automatically. Press Finish (Check In) when done.',
+write:'Choose a Location and Write the File',downloading:'Fetching from Drive…',
+written:'Written. Open it in your app, edit and save; changes are being watched.',
+watching:'Watching for changes (saving reflects back to Drive)',
+syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
+conflict:'The Drive file changed first. Overwrite it?',
+overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in; the lock is released. You can close this page.',confirmCheckin:'Check in? The last save is reflected to Drive, the Drive read-only restriction and the lock are released, and the temporary copy on this device is deleted.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
+noFsa:'This browser cannot choose a save location or watch the file. Download it, edit, then drop the saved file below to reflect it (as many times as you like).',
+download:'Download',drop:'Drop the edited file here, or click to choose it',
+reflect:'Reflect the Chosen File to Drive',failed:'Failed',
+expires:'Session expires',keepOpen:'Keep this page open until you finish editing. Closing it keeps the checkout (automatic reflection stops); resume or check in from the file list.',
+direct:'direct',relay:'relayed',
+folderIntro:'Checked out, including everything inside (other people cannot edit it). Choose a destination folder and the whole tree is written out inside it (a folder with this name is created there). While this page stays open, changes, new files and new subfolders reflect back to Drive automatically. Deletions are not reflected. Press Finish (Check In) when done.',
+folderWrite:'Choose a Destination Folder and Write',folderWritten:'Written. Edit the files in your apps and save; changes are being watched.',
+folderMeta:' files',skipped:'Not written out (over 100MB or a Google document)',
+newFile:'Reflected a new file to Drive',newFolder:'Reflected a new folder to Drive',
+deletedNote:'Deleted on this device; not reflected to Drive',
+zipDownload:'Download as ZIP',folderNoFsa:'This browser cannot choose a folder or watch it. Download the ZIP, extract and edit, then drop changed files or the folder below to reflect them (as many times as you like; deletions are not reflected).',
+folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,
+  c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function log(msg,warn){
+  const li=document.createElement('li');
+  li.textContent=new Date().toLocaleTimeString()+'  '+msg;
+  if(warn)li.className='warn';
+  $('log').prepend(li);
+}
+const fmtSize=n=>{n=Number(n||0);
+  if(n<1024)return n+' B';
+  if(n<1048576)return (n/1024).toFixed(1)+' KB';
+  if(n<1073741824)return (n/1048576).toFixed(1)+' MB';
+  return (n/1073741824).toFixed(2)+' GB';};
+async function api(action,body){
+  const res=await fetch(API+'/api/files/'+action+'?circle='
+    +encodeURIComponent(CIRCLE),{method:'POST',
+    headers:{'Content-Type':'application/json','X-Edit-Token':TOKEN},
+    body:JSON.stringify(body||{})});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){const e=new Error(data.detail||data.error||res.status);
+    e.status=res.status;e.detail=data.detail||'';
+    e.reason=data.reason||'';throw e;}
+  return data;
+}
+let INFO=null,handle=null,blobCache=null,syncing=false,ended=false;
+let localModified=0,localSize=-1,pending=null;
+function setProgress(sent,total,via){
+  const pct=total?Math.min(100,Math.floor(sent*100/total)):100;
+  $('bar').style.display='block';
+  $('barFill').style.width=pct+'%';
+  $('progress').textContent=fmtSize(sent)+' / '+fmtSize(total)
+    +' ('+pct+'%)'+(via?' · '+via:'');
+}
+function putChunk(url,blob,range,onProgress,headers){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open(headers?'POST':'PUT',url);
+    if(range)xhr.setRequestHeader('Content-Range',range);
+    if(headers)for(const k in headers)xhr.setRequestHeader(k,headers[k]);
+    xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded);};
+    xhr.onload=()=>resolve({status:xhr.status,
+      range:xhr.getResponseHeader('Range')||'',text:xhr.responseText||''});
+    xhr.onerror=()=>reject(new Error('network'));
+    xhr.ontimeout=()=>reject(new Error('network'));
+    xhr.send(blob);
+  });
+}
+async function uploadFile(file,force,target){
+  target=target||{};
+  const sess=await api('edit-upload-session',
+    {size:file.size,mime_type:target.mime||file.type||INFO.mime,
+     force:!!force,file_id:target.file_id||'',
+     path:target.path||''});
+  let result=null;
+  try{ // device -> Google directly
+    const chunk=sess.chunk_size||8*1024*1024;
+    let offset=0;
+    setProgress(0,file.size,T.direct);
+    while(true){
+      const end=Math.min(offset+chunk,file.size);
+      const range=file.size===0?'bytes */0'
+        :'bytes '+offset+'-'+(end-1)+'/'+file.size;
+      const res=await putChunk(sess.upload_url,file.slice(offset,end),
+        range,loaded=>setProgress(offset+loaded,file.size,T.direct));
+      if(res.status===200||res.status===201){
+        result=JSON.parse(res.text||'{}');break;}
+      if(res.status===308){
+        const m=/bytes=0-(\d+)/.exec(res.range||'');
+        offset=m?Number(m[1])+1:end;
+        setProgress(offset,file.size,T.direct);
+        continue;}
+      throw new Error(T.failed+' ('+res.status+')');
+    }
+  }catch(e){
+    if(e.status===409)throw e;
+    // Relay through the API in 4MB chunks (no size cap).
+    const chunk=sess.relay_chunk_size||4*1024*1024;
+    const base=API+'/api/files/edit-upload-chunk?circle='
+      +encodeURIComponent(CIRCLE)+'&upload_id='
+      +encodeURIComponent(sess.upload_id);
+    let offset=0;
+    setProgress(0,file.size,T.relay);
+    while(true){
+      const end=Math.min(offset+chunk,file.size);
+      const res=await putChunk(base+'&offset='+offset,
+        file.slice(offset,end),null,
+        loaded=>setProgress(offset+loaded,file.size,T.relay),
+        {'X-Edit-Token':TOKEN});
+      let data={};try{data=JSON.parse(res.text||'{}');}catch(_){}
+      if(res.status!==200){
+        const err=new Error(data.detail||data.error||res.status);
+        err.status=res.status;throw err;}
+      if(data.done){result=data.file||{};break;}
+      offset=(typeof data.received==='number')?data.received:end;
+      setProgress(offset,file.size,T.relay);
+      if(file.size===0){result=data.file||{};break;}
+    }
+  }
+  await api('edit-synced',{version:result.version||'',
+    modifiedTime:result.modifiedTime||'',
+    file_id:result.id||target.file_id||'',
+    path:target.path||''}).catch(()=>{});
+  return result;
+}
+async function reflect(file,force){
+  if(syncing||ended)return false;
+  syncing=true;log(T.syncing);
+  try{
+    await uploadFile(file,force);
+    log(T.synced);
+    if(handle){
+      const after=await handle.getFile();
+      localModified=after.lastModified;localSize=after.size;pending=null;
+    }
+    return true;
+  }catch(e){
+    if(e.status===401){sessionLost(e);return false;}
+    if(e.status===409){
+      log(T.conflict,true);
+      const btn=document.createElement('button');
+      btn.textContent=T.overwrite;
+      btn.onclick=async()=>{btn.remove();syncing=false;
+        await reflect(file,true);};
+      $('actions').appendChild(btn);
+    }else log(T.failed+': '+e.message,true);
+    return false;
+  }finally{syncing=false;}
+}
+function sessionLost(e){
+  // Force-released (admin / external unlock / trashed in
+  // Drive / expired): watching stops, the local file/folder
+  // stays untouched for a later upload. The server says
+  // which pattern it was; show that reason verbatim.
+  if(ended)return;
+  ended=true;handle=null;folderWritten=false;
+  sessionStorage.removeItem('ptEditToken');
+  sessionStorage.removeItem('ptEditCircle');
+  $('actions').innerHTML='';$('drop').hidden=true;
+  log((e&&e.detail)||T.sessionLost,true);
+}
+// Poll the checkout: a forced release revokes this session,
+// so edit-status turns 401 and watching stops here too.
+setInterval(async()=>{
+  if(ended||!INFO)return;
+  try{await api('edit-status');}
+  catch(e){if(e.status===401||e.status===409)sessionLost(e);}
+},30000);
+// Watch the written file: a save in the associated app changes
+// size/mtime; wait for one stable reading (apps write in
+// pieces), then reflect.
+setInterval(async()=>{
+  if(!handle||syncing||ended)return;
+  let file;try{file=await handle.getFile();}catch(e){return;}
+  if(file.lastModified===localModified&&file.size===localSize){
+    pending=null;return;}
+  const key=file.lastModified+':'+file.size;
+  if(pending===key){pending=null;reflect(file,false);}
+  else pending=key;
+},3000);
+async function fetchBlob(){
+  if(blobCache)return blobCache;
+  log(T.downloading);
+  const res=await fetch(API+'/api/files/edit-download?circle='
+    +encodeURIComponent(CIRCLE),{method:'POST',
+    headers:{'X-Edit-Token':TOKEN}});
+  if(!res.ok){const d=await res.json().catch(()=>({}));
+    throw new Error(d.detail||d.error||res.status);}
+  blobCache=await res.blob();
+  return blobCache;
+}
+function endButton(){
+  const btn=document.createElement('button');
+  btn.className='secondary';btn.textContent=T.end;
+  btn.onclick=async()=>{
+    if(!confirm(T.confirmCheckin))return;
+    btn.disabled=true;
+    // Final reflection first; if anything is unreflected
+    // (conflict/failure), keep the lock and the local copy.
+    let ok=true;
+    if(INFO&&INFO.kind==='folder'&&folderWritten){
+      queueFailed=0;
+      await scanFolderOnce();
+      // A changed file needs one stable reading before it is
+      // queued; scan twice so the last save is picked up.
+      await new Promise(r=>setTimeout(r,1200));
+      await scanFolderOnce();
+      while(queueRunning||uploadQueue.length)
+        await new Promise(r=>setTimeout(r,500));
+      ok=queueFailed===0;
+    }else if(handle){
+      while(syncing)await new Promise(r=>setTimeout(r,500));
+      try{
+        const file=await handle.getFile();
+        if(file.lastModified!==localModified
+            ||file.size!==localSize)
+          ok=await reflect(file,false);
+      }catch(e){ok=false;}
+    }
+    if(!ok||ended){
+      btn.disabled=false;
+      if(!ended)log(T.checkinFailed,true);
+      return;
+    }
+    try{await api('edit-end');}
+    catch(e){
+      btn.disabled=false;
+      log(T.failed+': '+e.message,true);
+      return;
+    }
+    ended=true;
+    sessionStorage.removeItem('ptEditToken');
+    sessionStorage.removeItem('ptEditCircle');
+    $('actions').innerHTML='';$('drop').hidden=true;
+    log(T.ended);
+    // Delete the temporary copy (best effort: browsers
+    // without handle removal, and plain downloads, need a
+    // manual delete -- say so instead of pretending).
+    let deleted=false;
+    try{
+      if(INFO&&INFO.kind==='folder'&&dirParent&&dirRoot){
+        await dirParent.removeEntry(dirRoot.name,
+          {recursive:true});
+        deleted=true;
+      }else if(handle&&typeof handle.remove==='function'){
+        await handle.remove();deleted=true;
+      }
+    }catch(e){}
+    handle=null;dirRoot=null;folderWritten=false;
+    log(deleted?T.deletedCopy:T.manualDelete,!deleted);
+  };
+  $('actions').appendChild(btn);
+}
+
+// ---- Folder edit sessions (2026-12-29) ----
+// The whole tree is written into a chosen destination folder
+// and watched: changed files, new files and new subfolders
+// reflect back to Drive; deletions never do (safety first --
+// a mistaken local delete must not empty the shared drive).
+let dirRoot=null,dirParent=null,folderWritten=false,scanning=false;
+const baseline=new Map();   // path -> {size,mtime,fileId}
+const knownDirs=new Set();  // relative folder paths
+const pendingStable=new Map();
+const deletedNoted=new Set();
+const uploadQueue=[];
+let queueRunning=false,queueFailed=0;
+const isTempName=name=>name.startsWith('~$')
+  ||name==='.DS_Store'||name==='Thumbs.db'||name==='desktop.ini';
+async function dirForPath(root,segments,create){
+  let dir=root;
+  for(const seg of segments)
+    dir=await dir.getDirectoryHandle(seg,{create:!!create});
+  return dir;
+}
+async function scanDir(dir,prefix,out,dirs){
+  for await(const entry of dir.values()){
+    if(isTempName(entry.name))continue;
+    const rel=prefix?prefix+'/'+entry.name:entry.name;
+    if(entry.kind==='directory'){
+      dirs.add(rel);
+      await scanDir(entry,rel,out,dirs);
+    }else{
+      try{out.set(rel,await entry.getFile());}catch(e){}
+    }
+  }
+}
+function queueUpload(job){
+  uploadQueue.push(job);
+  if(!queueRunning)runUploadQueue();
+}
+async function runUploadQueue(){
+  queueRunning=true;
+  while(uploadQueue.length&&!ended){
+    const job=uploadQueue.shift();
+    log(T.syncing+' '+job.path);
+    try{
+      const result=await uploadFile(job.file,job.force,
+        {file_id:job.fileId||'',path:job.path,
+         mime:job.file.type||'application/octet-stream'});
+      baseline.set(job.path,{size:job.file.size,
+        mtime:job.file.lastModified,
+        fileId:result.id||job.fileId||''});
+      deletedNoted.delete(job.path);
+      log((job.fileId?T.synced:T.newFile)+': '+job.path);
+    }catch(e){
+      if(e.status===409){
+        queueFailed++;
+        log(T.conflict+' '+job.path,true);
+        const btn=document.createElement('button');
+        btn.textContent=T.overwrite+': '+job.path;
+        btn.onclick=()=>{btn.remove();
+          queueUpload({...job,force:true});};
+        $('actions').appendChild(btn);
+      }else if(e.status===401){sessionLost(e);return;}
+      else{queueFailed++;
+        log(T.failed+': '+job.path+' '+e.message,true);}
+    }
+  }
+  queueRunning=false;
+}
+async function scanFolderOnce(){
+  if(!folderWritten||!dirRoot||ended||scanning)return;
+  scanning=true;
+  try{
+    const found=new Map(),dirs=new Set();
+    await scanDir(dirRoot,'',found,dirs);
+    for(const rel of dirs){
+      if(!knownDirs.has(rel)){
+        knownDirs.add(rel);
+        try{await api('edit-ensure-folder',{path:rel});
+          log(T.newFolder+': '+rel);}
+        catch(e){knownDirs.delete(rel);
+          log(T.failed+': '+rel+' '+e.message,true);}
+      }
+    }
+    for(const [rel,file] of found){
+      const base=baseline.get(rel);
+      if(base&&base.size===file.size&&base.mtime===file.lastModified){
+        pendingStable.delete(rel);continue;}
+      // Wait for one stable reading: apps write in pieces,
+      // and Blender renames over the original on save.
+      const key=file.size+':'+file.lastModified;
+      if(pendingStable.get(rel)!==key){
+        pendingStable.set(rel,key);continue;}
+      pendingStable.delete(rel);
+      if(uploadQueue.some(j=>j.path===rel))continue;
+      queueUpload({path:rel,file,
+        fileId:base?base.fileId:'',force:false});
+    }
+    for(const rel of baseline.keys()){
+      if(!found.has(rel)&&!deletedNoted.has(rel)){
+        deletedNoted.add(rel);
+        log(T.deletedNote+': '+rel,true);
+      }
+    }
+  }catch(e){/* folder moved or permission lost; keep trying */}
+  scanning=false;
+}
+setInterval(scanFolderOnce,5000);
+async function fetchFileBlob(fileId){
+  const res=await fetch(API+'/api/files/edit-download?circle='
+    +encodeURIComponent(CIRCLE),{method:'POST',
+    headers:{'Content-Type':'application/json',
+      'X-Edit-Token':TOKEN},
+    body:JSON.stringify({file_id:fileId})});
+  if(!res.ok){const d=await res.json().catch(()=>({}));
+    throw new Error(d.detail||d.error||res.status);}
+  return res.blob();
+}
+async function writeFolderOut(){
+  const chosen=await window.showDirectoryPicker({mode:'readwrite'});
+  dirParent=chosen;
+  dirRoot=await chosen.getDirectoryHandle(
+    INFO.name.replace(/[\\/:*?"<>|]/g,'_'),{create:true});
+  for(const rel of INFO.folders||[]){
+    knownDirs.add(rel);
+    await dirForPath(dirRoot,rel.split('/'),true);
+  }
+  const writable=(INFO.files||[]).filter(f=>!f.skip);
+  const total=writable.reduce((a,f)=>a+Number(f.size||0),0);
+  let doneBytes=0,doneCount=0;
+  const byPath=new Map(writable.map(f=>[f.path,f]));
+  let index=0;
+  async function worker(){
+    while(index<writable.length){
+      const f=writable[index++];
+      const blob=await fetchFileBlob(f.id);
+      const segments=f.path.split('/');
+      const dir=await dirForPath(
+        dirRoot,segments.slice(0,-1),true);
+      const handle=await dir.getFileHandle(
+        segments[segments.length-1],{create:true});
+      const w=await handle.createWritable();
+      await w.write(blob);await w.close();
+      doneBytes+=Number(f.size||0);doneCount++;
+      setProgress(doneBytes,total,
+        doneCount+' / '+writable.length+T.folderMeta);
+    }
+  }
+  await Promise.all([worker(),worker(),worker()]);
+  // Baseline from what actually landed on disk.
+  const found=new Map(),dirs=new Set();
+  await scanDir(dirRoot,'',found,dirs);
+  for(const rel of dirs)knownDirs.add(rel);
+  for(const [rel,file] of found){
+    const src=byPath.get(rel);
+    baseline.set(rel,{size:file.size,mtime:file.lastModified,
+      fileId:src?src.id:''});
+  }
+  folderWritten=true;
+  for(const f of (INFO.files||[]).filter(x=>x.skip))
+    log(T.skipped+': '+f.path,true);
+  log(T.folderWritten);log(T.watching);
+}
+// ZIP (store-only) for browsers without directory access.
+const CRC_TABLE=(()=>{const t=[];
+  for(let n=0;n<256;n++){let c=n;
+    for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;
+    t[n]=c>>>0;}return t;})();
+function crc32(bytes){let c=0xFFFFFFFF;
+  for(let i=0;i<bytes.length;i++)
+    c=CRC_TABLE[(c^bytes[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0;}
+async function downloadFolderZip(){
+  const writable=(INFO.files||[]).filter(f=>!f.skip);
+  const total=writable.reduce((a,f)=>a+Number(f.size||0),0);
+  const parts=[],central=[];let offset=0,doneBytes=0;
+  const enc=new TextEncoder();
+  const u16=n=>[n&255,(n>>8)&255];
+  const u32=n=>[n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255];
+  for(const rel of INFO.folders||[]){
+    const nameBytes=enc.encode(INFO.name+'/'+rel+'/');
+    const local=new Uint8Array([0x50,0x4B,3,4,...u16(20),
+      ...u16(0x800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(0),...u32(0),...u32(0),...u16(nameBytes.length),
+      ...u16(0),...nameBytes]);
+    parts.push(local);
+    central.push(new Uint8Array([0x50,0x4B,1,2,...u16(20),
+      ...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(0),...u32(0),...u32(0),...u16(nameBytes.length),
+      ...u16(0),...u16(0),...u16(0),...u16(0),...u32(0x10),
+      ...u32(offset),...nameBytes]));
+    offset+=local.length;
+  }
+  for(const f of writable){
+    const blob=await fetchFileBlob(f.id);
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    const nameBytes=enc.encode(INFO.name+'/'+f.path);
+    const crc=crc32(bytes);
+    const local=new Uint8Array([0x50,0x4B,3,4,...u16(20),
+      ...u16(0x800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(crc),...u32(bytes.length),...u32(bytes.length),
+      ...u16(nameBytes.length),...u16(0),...nameBytes]);
+    parts.push(local,bytes);
+    central.push(new Uint8Array([0x50,0x4B,1,2,...u16(20),
+      ...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),
+      ...u32(crc),...u32(bytes.length),...u32(bytes.length),
+      ...u16(nameBytes.length),...u16(0),...u16(0),...u16(0),
+      ...u16(0),...u32(0),...u32(offset),...nameBytes]));
+    offset+=local.length+bytes.length;
+    doneBytes+=Number(f.size||0);
+    setProgress(doneBytes,total,f.path);
+  }
+  const centralSize=central.reduce((a,c)=>a+c.length,0);
+  const end=new Uint8Array([0x50,0x4B,5,6,...u16(0),...u16(0),
+    ...u16(central.length),...u16(central.length),
+    ...u32(centralSize),...u32(offset),...u16(0)]);
+  const zip=new Blob([...parts,...central,end],
+    {type:'application/zip'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(zip);
+  a.download=INFO.name+'.zip';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  for(const f of (INFO.files||[]).filter(x=>x.skip))
+    log(T.skipped+': '+f.path,true);
+}
+async function reflectDropped(items){
+  // items: [{path, file}] with path relative to the folder
+  // (the top folder name already stripped when present).
+  const byPath=new Map((INFO.files||[])
+    .filter(f=>!f.skip).map(f=>[f.path,f]));
+  for(const item of items){
+    if(isTempName(item.path.split('/').pop()))continue;
+    const src=byPath.get(item.path);
+    queueUpload({path:item.path,file:item.file,
+      fileId:src?src.id:'',force:false});
+  }
+}
+async function collectDropped(dataTransfer){
+  const items=[];
+  const entries=[...(dataTransfer.items||[])]
+    .map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry())
+    .filter(Boolean);
+  async function walk(entry,prefix){
+    if(entry.isFile){
+      const file=await new Promise((res,rej)=>
+        entry.file(res,rej));
+      items.push({path:prefix?prefix+'/'+entry.name:entry.name,
+        file});
+    }else if(entry.isDirectory){
+      const reader=entry.createReader();
+      let batch;
+      do{batch=await new Promise((res,rej)=>
+          reader.readEntries(res,rej));
+        for(const child of batch)
+          await walk(child,prefix?prefix+'/'+entry.name:entry.name);
+      }while(batch.length);
+    }
+  }
+  if(entries.length){
+    for(const entry of entries)await walk(entry,'');
+  }else{
+    for(const file of dataTransfer.files||[])
+      items.push({path:file.webkitRelativePath||file.name,file});
+  }
+  return items.map(item=>{
+    const segments=item.path.split('/');
+    if(segments.length>1&&segments[0]===INFO.name)
+      segments.shift();
+    return {path:segments.join('/'),file:item.file};
+  }).filter(item=>item.path);
+}
+function initFolder(){
+  $('title').textContent=INFO.name;
+  const count=(INFO.files||[]).length;
+  $('meta').textContent=count+T.folderMeta+' · '
+    +fmtSize(INFO.size)+' · '+T.expires+' '
+    +new Date(INFO.exp*1000).toLocaleString(
+      LANG==='ja'?'ja-JP':'en-GB');
+  const hasDir=typeof window.showDirectoryPicker==='function';
+  $('intro').textContent=(hasDir?T.folderIntro:T.folderNoFsa)
+    +' '+T.keepOpen;
+  const actions=$('actions');
+  if(hasDir){
+    const btn=document.createElement('button');
+    btn.textContent=T.folderWrite;
+    btn.onclick=async()=>{
+      btn.disabled=true;
+      try{await writeFolderOut();btn.remove();}
+      catch(e){
+        btn.disabled=false;
+        if(!(e&&e.name==='AbortError'))
+          log(T.failed+': '+e.message,true);
+      }
+    };
+    actions.appendChild(btn);
+  }else{
+    const btn=document.createElement('button');
+    btn.textContent=T.zipDownload;
+    btn.onclick=async()=>{
+      btn.disabled=true;
+      try{await downloadFolderZip();}
+      catch(e){log(T.failed+': '+e.message,true);}
+      btn.disabled=false;
+    };
+    actions.appendChild(btn);
+    const drop=$('drop');drop.hidden=false;
+    drop.textContent=T.folderDrop;
+    const input=document.createElement('input');
+    input.type='file';input.multiple=true;input.hidden=true;
+    document.body.appendChild(input);
+    drop.onclick=()=>input.click();
+    input.onchange=async()=>{
+      const items=[...input.files].map(file=>({
+        path:(file.webkitRelativePath||file.name)
+          .split('/').slice(
+            (file.webkitRelativePath||'').split('/')[0]
+              ===INFO.name?1:0).join('/'),
+        file})).filter(i=>i.path);
+      await reflectDropped(items);input.value='';
+    };
+    drop.ondragover=e=>{e.preventDefault();
+      drop.classList.add('over');};
+    drop.ondragleave=()=>drop.classList.remove('over');
+    drop.ondrop=async e=>{e.preventDefault();
+      drop.classList.remove('over');
+      await reflectDropped(await collectDropped(e.dataTransfer));};
+  }
+  endButton();
+}
+
+async function init(){
+  $('title').textContent=T.title;
+  if(!TOKEN||!CIRCLE){$('intro').textContent=T.expired;return;}
+  try{INFO=await api('edit-info');}
+  catch(e){$('intro').textContent=T.expired;return;}
+  if(INFO.kind==='folder'){initFolder();return;}
+  $('title').textContent=INFO.name;
+  $('meta').textContent=fmtSize(INFO.size)+' · '+T.expires+' '
+    +new Date(INFO.exp*1000).toLocaleString(
+      LANG==='ja'?'ja-JP':'en-GB');
+  const hasFsa=typeof window.showSaveFilePicker==='function';
+  $('intro').textContent=(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen;
+  const actions=$('actions');
+  if(hasFsa){
+    const btn=document.createElement('button');
+    btn.textContent=T.write;
+    btn.onclick=async()=>{
+      btn.disabled=true;
+      try{
+        const blob=await fetchBlob();
+        const ext=INFO.name.includes('.')
+          ?'.'+INFO.name.split('.').pop().toLowerCase():'';
+        try{
+          handle=await window.showSaveFilePicker({
+            suggestedName:INFO.name,
+            ...(INFO.mime&&ext?{types:[{description:INFO.name,
+              accept:{[INFO.mime]:[ext]}}]}:{})});
+        }catch(e){
+          if(e&&e.name==='AbortError'){btn.disabled=false;return;}
+          // User activation may have expired while fetching;
+          // the blob is cached, so a second click picks at once.
+          btn.disabled=false;log(T.failed+': '+e.message,true);return;
+        }
+        const w=await handle.createWritable();
+        await w.write(blob);await w.close();
+        const written=await handle.getFile();
+        localModified=written.lastModified;localSize=written.size;
+        btn.remove();log(T.written);log(T.watching);
+      }catch(e){btn.disabled=false;log(T.failed+': '+e.message,true);}
+    };
+    actions.appendChild(btn);
+  }else{
+    const btn=document.createElement('button');
+    btn.textContent=T.download;
+    btn.onclick=async()=>{
+      btn.disabled=true;
+      try{
+        const blob=await fetchBlob();
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(blob);a.download=INFO.name;
+        a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      }catch(e){log(T.failed+': '+e.message,true);}
+      btn.disabled=false;
+    };
+    actions.appendChild(btn);
+    const drop=$('drop');drop.hidden=false;drop.textContent=T.drop;
+    const input=document.createElement('input');
+    input.type='file';input.hidden=true;document.body.appendChild(input);
+    drop.onclick=()=>input.click();
+    input.onchange=()=>{if(input.files[0])reflect(input.files[0],false);
+      input.value='';};
+    drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+    drop.ondragleave=()=>drop.classList.remove('over');
+    drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');
+      const f=e.dataTransfer.files[0];if(f)reflect(f,false);};
+  }
+  endButton();
+}
+window.addEventListener('beforeunload',e=>{
+  if((handle||folderWritten)&&!ended){e.preventDefault();e.returnValue='';}
+});
+init();
+</script>
+</body></html>

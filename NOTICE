@@ -1,0 +1,9 @@
+Third-party components bundled in frontend/ keep their own licenses:
+- PDF.js (frontend/vendor/pdf.min.js, pdf.worker.min.js, pdfjs-cmaps,
+  pdfjs-fonts): Apache License 2.0, see frontend/vendor/pdfjs-LICENSE.txt
+- mammoth.js (frontend/vendor/mammoth.min.js): BSD 2-Clause,
+  see frontend/vendor/mammoth-LICENSE.txt
+- SheetJS (frontend/vendor/xlsx.full.min.js): Apache License 2.0,
+  see frontend/vendor/xlsx-LICENSE.txt
+- Discord Embedded App SDK (frontend/discord-sdk/): MIT,
+  see frontend/discord-sdk/LICENSE.md
