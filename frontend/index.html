@@ -601,6 +601,119 @@ dialog#previewDlg{overscroll-behavior:contain}
 .skel .bar{height:14px;background:var(--rule);opacity:.55;margin:10px 0;animation:skel 1.2s ease-in-out infinite alternate}
 .skel .bar.w40{width:40%}.skel .bar.w70{width:70%}.skel .bar.w55{width:55%}
 @keyframes skel{from{opacity:.35}to{opacity:.7}}
+
+/* UI revision 2026-12-29: principles integrated from Win11 design
+   rules (theme tokens, 4px grid, real controls, focus), unslop-ui
+   (no decoration without state, one primary per view, grouped
+   spacing, whole-row affordance), unslop (audit then passes:
+   spacing, colour, copy, type, layout) and frontend-design
+   (subject-grounded identity, restraint, plain copy). The call
+   sheet identity stays; this layer only sets hierarchy. */
+:root{
+  --surface:#fffdf8; --surface-2:#f3eee3; --hover:#f6f1e6;
+  --focus:#2e4057; --warn:#8a5a12; --warn-fill:#c98a1b;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px;
+}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+::selection{background:#e8dcc3}
+button,a,input,select,textarea,label.btn-small{transition:background-color .15s,border-color .15s,color .15s}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+header{gap:var(--sp-3) var(--sp-4);padding:12px 24px}
+header h1{letter-spacing:.08em;text-transform:none;font-size:12px}
+main{padding:4px 24px 64px}
+.card{padding:24px 0 12px}
+.card h2{font-size:20px;line-height:1.35}
+.card h3{letter-spacing:0;font-size:14px}
+.sub{font-size:13px;margin-bottom:16px}
+/* Button hierarchy: one filled primary per view, quiet
+   secondaries, danger only as text/border until confirmed. */
+.btn-small,.waiting-actions button,.add-sub,.add-subtask,.syncbtn,
+.personal-add button,.org-edit{
+  border-color:var(--rule);background:var(--surface);font-weight:600;
+  min-height:32px;padding:5px 12px;display:inline-flex;align-items:center;
+  justify-content:center;gap:6px}
+.btn-small:hover:not(:disabled),.waiting-actions button:hover,
+.add-sub:hover:not(:disabled),.add-subtask:hover,.syncbtn:hover:not(:disabled),
+.personal-add button:hover{border-color:var(--ink);background:var(--hover);color:var(--ink)}
+button.primary,.tform-actions button.primary{
+  background:var(--indigo);border:1px solid var(--indigo);color:var(--paper);
+  font:inherit;font-size:13.5px;font-weight:600;padding:7px 16px;cursor:pointer;
+  min-height:34px}
+button.primary:hover{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.tform-actions button{border-color:var(--rule);background:var(--surface);min-height:34px}
+.tform-actions button:hover{border-color:var(--ink);background:var(--hover);color:var(--ink)}
+.tform-actions button.danger{border-color:var(--rule);color:var(--accent)}
+.tform-actions button.danger:hover{border-color:var(--accent);background:#fbeae6;color:var(--accent)}
+.headbtn,#langBtn{border-color:var(--rule);background:transparent;font-weight:600}
+.headbtn:hover:not(:disabled),#langBtn:hover{border-color:var(--ink);background:var(--hover);color:var(--ink)}
+/* Navigation: scope is the dominant choice (underline tabs),
+   page nav is secondary (quiet), filters are tertiary. */
+.scopenav{gap:4px;padding-bottom:0;border-bottom:1px solid var(--rule)}
+.scopenav button{font-family:var(--sans);font-size:15px;border:none;
+  padding:10px 14px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.scopenav button:hover{border-color:transparent;color:var(--ink)}
+.scopenav button.on{background:none;color:var(--ink);border-bottom-color:var(--ink)}
+.scopenav .kb-link{font-family:var(--sans);font-size:15px;border:none;border-radius:0;
+  padding:10px 14px;color:var(--muted)}
+.scopenav .newticket{font-size:13.5px;border:1px solid var(--indigo);
+  background:var(--indigo);color:var(--paper);padding:7px 16px;margin-bottom:8px}
+.scopenav .newticket:hover{background:var(--ink);color:var(--paper)}
+.pagenav button,.nav button{border-color:var(--rule);background:transparent;font-weight:600}
+.pagenav button:hover,.nav button:hover{border-color:var(--ink);background:var(--hover);color:var(--ink)}
+.pagenav button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.page-help{background:transparent;border-color:var(--rule);color:var(--muted);
+  border-radius:0;padding:2px 10px 2px 4px;font-weight:600}
+.page-help:hover{background:var(--hover);border-color:var(--ink);color:var(--ink)}
+.help-q{border-color:currentColor}
+/* Rows: grouped spacing, hover shows the row is the target. */
+.row{padding:12px 8px;margin:0 -8px;align-items:center}
+.row:hover{background:var(--hover)}
+.row .right{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;
+  align-items:center;font-family:var(--sans)}
+.topic{padding:12px 8px 12px 14px}
+.kcard{padding:10px 8px;margin:0 -8px;width:calc(100% + 16px)}
+.kcard .t{font-size:13.5px;line-height:1.45}
+.col h4{letter-spacing:0;font-size:13px;border-bottom:1px solid var(--ink)}
+.board{gap:32px}
+.stat b{font-size:22px}
+.stats{padding:14px 0}
+.chip{font-size:14px}
+.waiting-table th{letter-spacing:0;font-size:12.5px}
+.waiting-table td{padding:10px 12px 10px 0}
+/* Inputs sit on a surface so they read as fields, not text. */
+.tform input,.tform textarea,.tform select,.sub-row select,
+.comment-form textarea,.comment-edit-form textarea,.personal-add input,
+.copy-fallback input,.ms-edit-chip input,.preview-editor{
+  background:var(--surface);padding:8px 10px}
+.tform input:focus,.tform textarea:focus,.tform select:focus,
+.comment-form textarea:focus,.personal-add input:focus{
+  border-color:var(--focus);outline:1px solid var(--focus);outline-offset:0}
+.tform label,.sub-field .field-label{font-size:13px;color:var(--ink);font-weight:600}
+dialog#detail,dialog#confirmDlg,dialog#previewDlg{
+  border:1px solid var(--ink);box-shadow:0 12px 40px rgba(27,24,21,.22)}
+dialog#detail::backdrop,dialog#confirmDlg::backdrop,dialog#previewDlg::backdrop{
+  background:rgba(27,24,21,.38)}
+/* State colour only where state is real; square marker matches
+   the call-sheet marks instead of a decorative dot. */
+.badge::before{content:"";display:inline-block;width:7px;height:7px;
+  background:var(--rule);margin-right:6px;vertical-align:1px}
+.badge.ok::before{background:var(--indigo)}
+.badge.wait::before{background:var(--warn-fill)}
+.badge.warn::before{background:var(--accent)}
+.org-section{letter-spacing:0}
+.org-leader-label{letter-spacing:0}
+.g-ms-chip{border-radius:0;background:var(--surface-2)}
+.preview-stage-note,.ticket-desc,.preview-doc,.preview-text{background:var(--surface)}
+.skel{border:none;padding:24px 0}
+.skel .bar{animation:none;opacity:.5}
+@media(max-width:640px){
+  header{padding:10px 16px} main{padding:4px 16px 48px}
+  .row{flex-direction:column;align-items:stretch;gap:8px}
+  .row .right{justify-content:flex-start;text-align:left}
+  .scopenav button{font-size:14px;padding:8px 10px}
+}
 </style></head><body>
 <header><h1>project-tracker</h1><img id="circleLogo" class="circle-logo" alt="" hidden><span class="circle" id="circleName"></span>
 <button id="langBtn" type="button" data-tip="Language / 言語" aria-label="Language / 言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.9 5.7 3.9 9S14.5 18.4 12 21c-2.5-2.6-3.9-5.7-3.9-9S9.5 5.6 12 3z"/></svg><span id="langLabel">English</span></button>
@@ -623,7 +736,7 @@ dialog#previewDlg{overscroll-behavior:contain}
   // Activity cannot be reloaded, so an unversioned app.js kept
   // serving the previous build. Ask version.json without cache
   // and load exactly that app.js; bump version.json on deploy.
-  var BUILD='202612291130';
+  var BUILD='202612291930';
   window.PROJECT_TRACKER_BUILD=BUILD;
   var done=false;
   function load(v){

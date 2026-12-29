@@ -50,7 +50,7 @@ function pageFiles(){
     const since=lock.started?' ・ '+fmtModified(
       new Date(lock.started*1000).toISOString()):'';
     const ro=lock.readonly?' ・ '+t.driveReadonly:'';
-    return ` ・ 🔒 ${esc(label)}${esc(since)}${esc(ro)}`;
+    return ` ・ ${esc(label)}${esc(since)}${esc(ro)}`;
   };
   const lockButtons=(f,lock)=>{
     if(!lock) return '';
@@ -69,7 +69,7 @@ function pageFiles(){
     const editDisabled=lockedOther||(!!lock&&!resume);
     const dis=cond=>cond?' disabled':'';
     const nameBtn=isFolder
-      ?`<button class="linklike" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="openFileFolder(this.dataset.id,this.dataset.name)">📁 ${esc(f.name)}</button>`
+      ?`<button class="linklike" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="openFileFolder(this.dataset.id,this.dataset.name)">${esc(f.name)}</button>`
       :`<a href="${esc(API_BASE+'/api/files/open?circle='+encodeURIComponent(CIRCLE)+'&file_id='+encodeURIComponent(f.id)+'&download=1')}" target="_blank" rel="noopener" data-id="${esc(f.id)}" data-name="${esc(f.name)}" data-mime="${esc(f.mimeType||'')}" data-size="${esc(f.size||'')}" data-modified="${esc(f.modifiedTime||'')}" data-version="${esc(f.version||'')}" data-link="${esc(f.webViewLink||'')}" onclick="return openDriveFile(event,this)">${esc(f.name)}</a>`;
     return `<div class="row"><div><div class="t">${nameBtn}</div>
       <div class="meta">${esc(fmtModified(f.modifiedTime))}${isFolder?'':' ・ '+fmtSize(f.size)}${lockBadge(lock)}</div></div>
@@ -89,7 +89,7 @@ function pageFiles(){
     &&folderLock.via==='self';
   return `<section class="card"><h2>${t.filesTitle} ${helpBtn('files')}</h2>
     <p>${crumbs}</p>
-    ${folderLock?`<p class="meta">🔒 ${esc(folderLock.mine?t.checkedOutMine:t.checkedOutBy.replace('%s',folderLock.owner_name||''))}${folderLock.readonly?' ・ '+esc(t.driveReadonly):''}</p>`:''}
+    ${folderLock?`<p class="meta">${esc(folderLock.mine?t.checkedOutMine:t.checkedOutBy.replace('%s',folderLock.owner_name||''))}${folderLock.readonly?' ・ '+esc(t.driveReadonly):''}</p>`:''}
     <p><button type="button" class="btn-small" onclick="createDriveFolder()"${folderLockedOther?' disabled':''}>${t.newFolder}</button>
     <label class="btn-small" style="cursor:${folderLockedOther?'default':'pointer'};${folderLockedOther?'opacity:.45':''}">${t.uploadFile}<input type="file" multiple hidden onchange="uploadDriveFiles(this)"${folderLockedOther?' disabled':''}></label>
     <label class="btn-small" style="cursor:${folderLockedOther?'default':'pointer'};${folderLockedOther?'opacity:.45':''}">${t.uploadFolder}<input type="file" multiple webkitdirectory hidden onchange="uploadDriveFolder(this)"${folderLockedOther?' disabled':''}></label>
@@ -725,9 +725,9 @@ function uploadPanel(){
   if(el) return el;
   el=document.createElement('div'); el.id='uploadPanel';
   el.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);'
-    +'z-index:900;width:min(560px,94vw);max-height:45vh;overflow:auto;background:#1e1f22;color:#f2f3f5;'
-    +'border:1px solid #5865f2;border-radius:10px;padding:12px 14px;'
-    +'box-shadow:0 8px 28px rgba(0,0,0,.5);font-size:14px;line-height:1.5';
+    +'z-index:900;width:min(560px,94vw);max-height:45vh;overflow:auto;background:var(--surface);color:var(--ink);'
+    +'border:1px solid var(--ink);border-radius:0;padding:12px 14px;'
+    +'box-shadow:0 12px 40px rgba(27,24,21,.22);font-size:14px;line-height:1.5';
   document.body.appendChild(el);
   return el;
 }
@@ -750,14 +750,14 @@ function renderUploadPanel(){
       ?(LANG==='ja'?'残り約':'about ')
         +fmtEta((b.totalBytes-b.sentBytes)/b.speed)
         +(LANG==='ja'?'':' left'):'';
-    head='<div style="margin:2px 0 8px;padding-bottom:8px;border-bottom:1px solid #3a3c41">'
+    head='<div style="margin:2px 0 8px;padding-bottom:8px;border-bottom:1px solid var(--rule)">'
       +'<div style="display:flex;justify-content:space-between;gap:8px;font-weight:600">'
       +'<span>'+esc(t.uploadOverall)+' '+b.finished+' / '+b.totalFiles
       +esc(t.uploadFilesUnit)+(b.failed?'（✗ '+b.failed+'）':'')+'</span>'
       +'<span>'+pct+'%</span></div>'
-      +'<div style="height:12px;background:#3a3c41;border-radius:6px;overflow:hidden;margin:4px 0">'
-      +'<div style="height:100%;width:'+pct+'%;background:#57f287;transition:width .2s"></div></div>'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;color:#b5bac1;font-size:12px">'
+      +'<div style="height:12px;background:var(--rule);border-radius:0;overflow:hidden;margin:4px 0">'
+      +'<div style="height:100%;width:'+pct+'%;background:var(--indigo);transition:width .2s"></div></div>'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px">'
       +'<span>'+fmtBytes(b.sentBytes)+' / '+fmtBytes(b.totalBytes)+'</span>'
       +'<span>'+esc(speed)+(eta?' · '+eta:'')+'</span></div></div>';
   }
@@ -771,22 +771,22 @@ function renderUploadPanel(){
       :r.state==='failed'?'✗ '+t.failed+': '+esc(r.error||'')
       :r.state==='waiting'?t.uploadWaiting
       :t.uploading+(r.via?' ('+r.via+')':'');
-    const barColor=r.state==='failed'?'#ed4245'
-      :r.state==='done'?'#57f287':'#5865f2';
+    const barColor=r.state==='failed'?'var(--accent)'
+      :r.state==='done'?'var(--indigo)':'var(--indigo)';
     return '<div style="margin:6px 0">'
       +'<div style="display:flex;justify-content:space-between;gap:8px">'
       +'<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
       +esc(r.name)+'</span><span>'+pct+'%</span></div>'
-      +'<div style="height:10px;background:#3a3c41;border-radius:5px;overflow:hidden;margin:4px 0">'
+      +'<div style="height:10px;background:var(--rule);border-radius:0;overflow:hidden;margin:4px 0">'
       +'<div style="height:100%;width:'+pct+'%;background:'+barColor
       +';transition:width .2s"></div></div>'
-      +'<div style="display:flex;justify-content:space-between;gap:8px;color:#b5bac1;font-size:12px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px">'
       +'<span>'+fmtBytes(r.sent)+' / '+fmtBytes(r.total)+'</span>'
       +'<span>'+esc(state)+(speed?' · '+speed:'')
       +(eta?' · '+eta:'')+'</span></div></div>';
   }).join('')
   +'<div style="text-align:right"><button type="button" id="uploadPanelClose" '
-  +'style="background:none;border:none;color:#b5bac1;cursor:pointer;font-size:12px">'
+  +'style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:12px">'
   +esc(t.close)+'</button></div>';
   const btn=document.getElementById('uploadPanelClose');
   if(btn) btn.onclick=()=>{
@@ -1104,7 +1104,7 @@ function dropOverlay(show){
   if(el) return;
   el=document.createElement('div'); el.id='dropOverlay';
   el.style.cssText='position:fixed;inset:0;z-index:2147482999;'
-    +'background:rgba(88,101,242,.25);border:4px dashed #5865f2;'
+    +'background:rgba(88,101,242,.25);border:4px dashed var(--indigo);'
     +'display:flex;align-items:center;justify-content:center;'
     +'pointer-events:none;color:#fff;font-size:22px;font-weight:700;'
     +'text-shadow:0 1px 6px rgba(0,0,0,.8);text-align:center;padding:24px';

@@ -13,12 +13,11 @@
 body{font-family:var(--sans);margin:0;background:var(--paper);
 color:var(--ink);font-size:15px;line-height:1.6}
 main{max-width:720px;margin:auto;padding:28px 20px 64px}
-h1{font-family:var(--mono);font-size:13px;font-weight:400;
-letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{font-family:var(--mono);font-size:12px;font-weight:400;letter-spacing:.08em;color:var(--muted)}
 h2{font-family:var(--serif);font-size:24px;margin:4px 0;word-break:break-all}
 .meta{color:var(--muted);font-size:13px}
 .card{border-top:2px solid var(--ink);padding:16px 0}
-button{font:inherit;cursor:pointer;background:var(--ink);color:var(--paper);
+button{font:inherit;cursor:pointer;background:var(--indigo);color:var(--paper);
 border:1px solid var(--ink);padding:8px 16px;margin:6px 8px 6px 0}
 button.secondary{background:transparent;color:var(--ink)}
 button:disabled{opacity:.45;cursor:default}
@@ -30,6 +29,12 @@ button:disabled{opacity:.45;cursor:default}
 .drop{border:2px dashed var(--rule);padding:18px;text-align:center;
 color:var(--muted);margin:12px 0}
 .drop.over{border-color:var(--indigo);color:var(--ink)}
+:focus-visible{outline:2px solid var(--indigo);outline-offset:2px}
+button{min-height:36px;font-weight:600}
+button.secondary{border-color:var(--rule);background:#fffdf8}
+button.secondary:hover{border-color:var(--ink)}
+.drop{background:#fffdf8}
+@media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 </style></head>
 <body><main>
 <p class="meta"><a id="back" href="index.html#files"></a></p>
