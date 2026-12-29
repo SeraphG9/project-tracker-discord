@@ -1,0 +1,248 @@
+// Top-level render and startup.
+function render(){
+  const t=T[LANG], list=visibleTickets();
+  $('#langLabel').textContent=LANG==='ja'?'English':'日本語';
+  updateNavBtns();
+  $('#circleName').textContent=LANG==='en'?(DATA.circle_name.name_en||DATA.circle_name.name):DATA.circle_name.name;
+  const logoEl=$('#circleLogo');
+  if(logoEl){
+    if(DATA.logo&&DATA.logo.updated_at){
+      logoEl.src=API_BASE+'/api/logo?circle='+encodeURIComponent(CIRCLE)
+        +'&v='+encodeURIComponent(DATA.logo.updated_at);
+      logoEl.hidden=false;
+    }else{logoEl.hidden=true;logoEl.removeAttribute('src');}
+  }
+  renderAuth();
+  if(NO_WAITING&&PAGE==='waiting') PAGE='board';
+  const pages=(SCOPE==='files'||SCOPE==='admin'?[]:SCOPE==='team'
+    ? [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work],['people',t.people],['decisions',t.decisions]]
+    : [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work]])
+    .filter(([id])=>!(NO_WAITING&&id==='waiting'));
+  let body;
+  try{body=SCOPE==='files'?pageFiles():SCOPE==='admin'?pageAdmin():{board:pageBoard,waiting:pageWaiting,timeline:pageTimeline,work:pageWork,people:pagePeople,decisions:pageDecisions}[PAGE](list);}
+  catch(e){console.error(e);body=`<section class="card"><p class="muted">${esc(t.loadFailed)}: ${esc(e.message||e)}</p></section>`;}
+  $('#detail').setAttribute('aria-label',t.ticket);
+  $('#app').innerHTML=`
+  <nav class="scopenav" aria-label="${esc(t.teamScope)} / ${esc(t.mineScope)}">
+    <button class="${SCOPE==='team'?'on':''}" onclick="goScope('team')">${t.teamScope}</button>
+    <button class="${SCOPE==='mine'?'on':''}" onclick="goScope('mine')">${t.mineScope}</button>
+    ${(DATA.files&&DATA.files.enabled)
+      ?`<button class="${SCOPE==='files'?'on':''}" onclick="goScope('files')">${t.filesScope}</button>`
+      :`<span class="dis-wrap" data-tip="${esc(t.filesUnset)}"><button disabled>${t.filesScope}</button></span>`}
+    ${isAdmin()?`<button class="${SCOPE==='admin'?'on':''}" onclick="goScope('admin')">${t.adminScope}</button>`:''}
+    ${(DATA.files&&DATA.files.knowledge_base_url)
+      ?`<a class="kb-link" href="${esc(DATA.files.knowledge_base_url)}" target="_blank" rel="noopener" onclick="return openKnowledgeBase(event,this)">↗ ${t.knowledgeBase}</a>`
+      :`<span class="dis-wrap" data-tip="${esc(t.kbUnset)}"><button disabled>↗ ${t.knowledgeBase}</button></span>`}
+  ${SCOPE==='files'||SCOPE==='admin'?'':editBtn(`<button class="newticket" onclick="openNew()">+ ${t.newTicket}</button>`)}</nav>
+  <nav class="pagenav">${pages.map(([id,label])=>`<button class="${PAGE===id?'on':''}" onclick="goPage('${id}')">${label}</button>`).join('')}</nav>
+  ${body}`;
+  const tlSc=document.querySelector('.tl-scroll');
+  if(tlSc) tlSc.scrollLeft=TL_SCROLL_LEFT;
+}
+window.addEventListener('hashchange',()=>{
+  const [scope,page,ticketId,commentNum]=routeFromHash();
+  if(scope!==SCOPE||page!==PAGE){SCOPE=scope;PAGE=page;if(DATA)render();}
+  if(!DATA) return;
+  if(ticketId&&ticketId!==OPEN_TICKET) openDetail(ticketId,commentNum);
+  else if(ticketId&&commentNum&&commentNum!==OPEN_COMMENT){
+    OPEN_COMMENT=commentNum;
+    const el=document.getElementById('comment-'+commentNum);
+    if(el){el.scrollIntoView({block:'center'});flash(el);}
+  }
+  else if(!ticketId&&OPEN_TICKET) closeDetail();
+});
+if(!document.querySelector('#app .skel'))$('#app').textContent=T[LANG].loading;
+$('#langLabel').textContent=LANG==='ja'?'English':'日本語';
+async function consumeLaunchDestination(apply){
+  try{
+    const res=await fetch(API_BASE+'/launch-destination/consume',
+      {method:'POST',credentials:'include',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({apply:!!apply})});
+    if(!res.ok) return null;
+    return (await res.json()).destination||null;
+  }catch(e){return null;}
+}
+// Old DM button, pending destination already consumed/expired
+// and Discord did not hand over the custom_id: rebuild pickable
+// choices from this person's reminder history on the server,
+// and always offer the circle list -- never a dead end
+// (2026-12-29 user report).
+async function resolveLaunchChoices(){
+  try{
+    const res=await fetch(API_BASE+'/launch-destination/resolve',
+      {method:'POST',credentials:'include',
+       headers:{'Content-Type':'application/json'},body:'{}'});
+    if(res.ok) return await res.json();
+  }catch(e){}
+  try{
+    const res=await fetch(API_BASE+'/circles',
+      {credentials:'include'});
+    if(res.ok) return {choices:[],
+      circles:(await res.json()).circles||{}};
+  }catch(e){}
+  return {choices:[],circles:{}};
+}
+function openLaunchChoice(guildId,dest){
+  const u=new URL(location.href);
+  u.searchParams.set('circle',guildId);
+  const m=/^ticket:(\d+)$/.exec(dest||'');
+  u.hash=m?'team/board/ticket/'+m[1]
+    :'team/'+(dest==='waiting'?'waiting'
+      :dest==='timeline'?'timeline':'board');
+  location.href=u.toString();
+}
+function showCirclePicker(resolved){
+  const t=T[LANG];
+  const choices=(resolved&&resolved.choices)||[];
+  const circles=(resolved&&resolved.circles)||{};
+  const cname=c=>LANG==='en'?(c.circle_name_en||c.circle_name)
+    :c.circle_name;
+  $('#app').innerHTML=`<div class="card"><h2>${t.needCircle}</h2>
+    <p class="muted">${esc(IN_DISCORD?t.circleUnknown:t.needCircleHint)}</p>
+    ${choices.length?`<h3>${t.pickDestination}</h3>
+    <div class="tform-actions" style="flex-direction:column;align-items:stretch">
+      ${choices.map((c,i)=>`<button type="button" class="dest-pick" data-i="${i}">${esc(c.title||c.dest)}<span class="muted">（${esc(cname(c))}）</span></button>`).join('')}
+    </div>`:''}
+    <h3>${t.pickCircle}</h3>
+    <div class="tform-actions" style="flex-direction:column;align-items:stretch">
+      ${Object.entries(circles).map(([gid,info])=>`<button type="button" class="circle-pick" data-gid="${esc(gid)}">${esc(LANG==='en'?(info.name_en||info.name):info.name)}</button>`).join('')}
+      <button type="button" onclick="location.reload()">${esc(t.retryLoad)}</button>
+    </div></div>`;
+  document.querySelectorAll('.dest-pick').forEach(btn=>{
+    btn.onclick=()=>{const c=choices[Number(btn.dataset.i)];
+      openLaunchChoice(c.guild_id,c.dest);};
+  });
+  document.querySelectorAll('.circle-pick').forEach(btn=>{
+    btn.onclick=()=>openLaunchChoice(btn.dataset.gid,'board');
+  });
+}
+(async()=>{
+  let circle=CIRCLE;
+  // DM-context launch: no guild_id on the URL. When Discord
+  // also did not hand over the button's custom_id destination,
+  // authenticate and consume the pending destination recorded
+  // at DM send / button press time, so the button still lands
+  // on its ticket and its circle (2026-12-29: this used to run
+  // only when no circle was known at all, and a stale hash or
+  // a multi-item DM lost the ticket).
+  if(IN_DISCORD&&!_launchDest&&!_digits(params.get('guild_id'))){
+    try{
+      const res=await fetch(API_BASE+'/auth/me',
+        {credentials:'include'});
+      if(res.ok) AUTH=await res.json();
+    }catch(e){}
+    if(AUTH&&AUTH.client_id&&!AUTH.authenticated)
+      await activityAuth();
+    if(AUTH&&AUTH.authenticated){
+      const dest=await consumeLaunchDestination(true);
+      if(dest&&_digits(dest.guild_id)
+         &&(!circle||circle===dest.guild_id)){
+        circle=dest.guild_id;CIRCLE=circle;
+        NO_WAITING=noWaitingFor(CIRCLE);
+        const dests=(dest.dests&&dest.dests.length)
+          ?dest.dests:[dest.dest];
+        if(dests.length>1){
+          SCOPE='team';PAGE='board';HASH_TICKET=null;
+          _pendingDestChoices=dests;
+        }else{
+          const m=/^(waiting|timeline|board|ticket:(\d+))$/
+            .exec(dests[0]||'');
+          if(m){
+            SCOPE='team';
+            PAGE=m[1]==='waiting'?'waiting'
+              :m[1]==='timeline'?'timeline':'board';
+            HASH_TICKET=m[2]?Number(m[2]):null;
+            HASH_COMMENT=null;
+          }
+        }
+      }
+    }
+  }
+  if(!circle&&IN_DISCORD){
+    // The SDK knows the launch guild even when the URL does
+    // not carry guild_id; a DM launch has none (null), which
+    // is exactly the old-reminder-button case.
+    try{
+      const sdk=await ensureDiscordSdk(6000);
+      if(sdk&&_digits(String(sdk.guildId||''))){
+        circle=String(sdk.guildId);CIRCLE=circle;
+        NO_WAITING=noWaitingFor(CIRCLE);
+      }
+    }catch(e){}
+  }
+  if(!circle){
+    const resolved=await resolveLaunchChoices();
+    const choices=resolved.choices||[];
+    if(choices.length===1){
+      // Only one thing this button can mean: open it.
+      circle=choices[0].guild_id;CIRCLE=circle;
+      NO_WAITING=noWaitingFor(CIRCLE);
+      const m=/^ticket:(\d+)$/.exec(choices[0].dest||'');
+      SCOPE='team';
+      PAGE=choices[0].dest==='waiting'?'waiting'
+        :choices[0].dest==='timeline'?'timeline':'board';
+      HASH_TICKET=m?Number(m[1]):null;HASH_COMMENT=null;
+    }else{
+      showCirclePicker(resolved);
+      return;
+    }
+  }
+  try{
+    // Fast dashboard first (DB + caches only on the server):
+    // the board paints without waiting for the Bnder pull,
+    // Discord roster/thread fetches, or Activity auth. Those
+    // run behind the first paint below and swap in when done.
+    const res=await fetch(API_BASE+'/api/dashboard?fast=1&circle='+encodeURIComponent(circle),{credentials:'include'});
+    if(!res.ok) throw new Error(res.status);
+    DATA=await res.json();
+  }catch(e){
+    $('#app').innerHTML=`<div class="card"><h2>${T[LANG].loadFailed}</h2><p class="muted">${T[LANG].loadFailedHint}</p></div>`;return;
+  }
+  AUTH=DATA.auth||null;
+  const sessionStale=!!(AUTH&&AUTH.authenticated
+    &&(AUTH.roles_missing||AUTH.admin_info_missing));
+  const needsAuth=IN_DISCORD&&AUTH&&AUTH.client_id
+     &&(!AUTH.authenticated||sessionStale);
+  if(needsAuth) ACTIVITY_AUTH_STATE='pending';
+  // Session issued before roles / server-admin guilds were
+  // fetched at login: a manager (or, where no manager role is
+  // configured, a server administrator) would look like neither.
+  // Refresh it once via login. (Never inside Discord: auto-auth
+  // above already refreshed it, and a redirect would break the
+  // Activity frame.)
+  if(!IN_DISCORD&&AUTH&&AUTH.authenticated
+     &&(AUTH.roles_missing||AUTH.admin_info_missing)
+     &&!sessionStorage.getItem('sessionRefreshRelogin')){
+    sessionStorage.setItem('sessionRefreshRelogin','1');
+    location.href=API_BASE+'/auth/login?circle='+encodeURIComponent(circle)
+      +'&return_to='+encodeURIComponent(location.href);
+    return;
+  }
+  // Team board is what you see first; My Work is its own tab group.
+  $('#langBtn').onclick=()=>{LANG=LANG==='ja'?'en':'ja';
+    const u=new URL(location.href);u.searchParams.set('lang',LANG);try{history.replaceState(null,'',u);}catch(e){}render();};
+  render();
+  tryOpenHashTicket();
+  // Behind the first paint, in parallel: Activity auth (when the
+  // session is missing/stale) and the Bnder/Discord refresh.
+  // Editing and My Work appear as soon as auth lands; the banner
+  // says authentication is in progress until then. The launch
+  // destination clear also happens here, once authenticated.
+  (async()=>{
+    const jobs=[backgroundRefresh(false)];
+    if(needsAuth) jobs.push((async()=>{
+      if(await activityAuth()){
+        await reloadData(true);
+        if(!(AUTH&&AUTH.authenticated)){
+          ACTIVITY_AUTH_STATE='failed';
+          ACTIVITY_AUTH_DETAIL='session-cookie: not retained';
+          render();
+        }
+      }else render();
+    })());
+    await Promise.all(jobs);
+    if(IN_DISCORD&&_launchDest&&AUTH&&AUTH.authenticated)
+      await consumeLaunchDestination(false);
+  })();
+})();

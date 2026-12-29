@@ -1,0 +1,489 @@
+// Ticket popup form, comments, help.
+function ticketForm(t,waitingId,forceNew,childrenHtml){
+  const x=T[LANG], isNew=forceNew||!t;
+  const dis=canEdit()?'':' disabled'; // view-only: read, not edit
+  t=t||{title:'',start_date:today(),end_date:'',status:'todo',description:'',assignees:[]};
+  const mainPerson=(t.assignees||[]).find(a=>(a.role||'main')==='main')||{};
+  const mainSel=String(mainPerson.discord_id||'');
+  const mainExtra=mainSel&&!rosterPeople().some(e=>String(e.discord_id)===mainSel)
+    ?`<option value="${esc(mainSel)}" selected>${esc(mainPerson.member||mainSel)}</option>`:'';
+  const subSel=(t.assignees||[]).filter(a=>a.role==='sub')
+    .map(a=>String(a.discord_id||'')).filter(Boolean);
+  // 主担当/副担当 stack vertically: side by side, the tall sub
+  // list stretches the main dropdown to its height.
+  // Required on creation: title, start/end dates, project.
+  // Assignee is never forced (unassigned is a real state);
+  // section, parent and description stay optional. Editing an
+  // existing ticket only requires the title, so legacy tickets
+  // without dates/project can still be edited.
+  const req=isNew?' required':'', mark=isNew?reqMark():'';
+  return `<form id="ticketForm" class="tform" novalidate data-waiting="${waitingId||''}">
+    <label><span>${x.title}${reqMark()}</span><input name="title" required maxlength="1250" value="${esc(t.title)}"${dis}></label>
+    <label>${x.status}<select name="status"${dis}>
+      ${[['todo',x.stTodo],['in_progress',x.stDoing],['done',x.stDone]]
+        .map(([v,l])=>`<option value="${v}"${(t.status===v||(v==='todo'&&t.status==='open'))?' selected':''}>${l}</option>`).join('')}
+    </select></label>
+    <div class="tform-grid">
+      <label><span>${x.start}${mark}</span><input type="date" name="start_date" value="${esc(t.start_date||'')}"${dis}${req}></label>
+      <label><span>${x.end}${mark}</span><input type="date" name="end_date" value="${esc(t.end_date||'')}"${dis}${req}></label>
+    </div>
+    <label>${x.mainAssignee}<select name="main_assignee"${dis}><option value="">${x.noMain}</option>${mainExtra}${assigneeOptions(mainSel?[mainSel]:[],subSel)}</select></label>
+    <div class="sub-field"><span class="field-label">${x.subAssignees} ${tip(bnderOn()?x.assigneeNote:x.assigneeNotePlain)}</span>
+      <div id="subAssignees">${subSel.map((id,i)=>subAssigneeRow(id,[mainSel,...subSel.filter((_,j)=>j!==i)].filter(Boolean))).join('')}</div>
+      ${editBtn(`<button type="button" class="add-sub" data-action="add-sub">+ ${x.addSubAssignee}</button>`)}
+    </div>
+    ${projectField(t,dis,isNew)}
+    <label><span>${x.section} ${tip(bnderOn()?x.sectionNote:x.sectionNotePlain)}</span><select name="section_id"${dis}>${sectionOptions(t)}</select></label>
+    <label><span>${x.parent} ${tip(bnderOn()?x.parentNote:x.parentNotePlain)}</span><select name="parent_id"${dis}>${parentOptions(t)}</select></label>
+    ${childrenHtml||''}
+    ${t.description?`<div><span class="field-label">${x.description}</span><div class="md ticket-desc">${discordMarkdown(t.description)}</div></div>`:''}
+    ${canEdit()?`<label>${t.description?'':x.description}<textarea name="description" rows="4" maxlength="2000" aria-label="${esc(x.description)}"${dis}>${esc(t.description||'')}</textarea></label>`:`<textarea name="description" hidden>${esc(t.description||'')}</textarea>`}
+    <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${isNew?(bnderOn()?x.create:x.createPlain):(bnderOn()?x.save:x.savePlain)}</button>`)}
+         ${isNew?'':editBtn(`<button type="button" class="danger" onclick="deleteTicket(${t.id})">${x.del}</button>`)}
+         <button type="button" onclick="closeDetail()">${x.close}</button></div>
+    <p id="formResult" class="muted"></p>
+  </form>`;
+}
+// Subtasks, Lychee Redmine style: a heading, then one
+// "#number title" line per child. The heading (and the add
+// button) shows even with no children yet, so a first child
+// can be added from here.
+function subtasksHtml(t){
+  const kids=treeOrder(DATA.tickets.filter(k=>k.parent_id===t.id));
+  return `<section class="subtasks"><div class="subtasks-head"><h3>${T[LANG].subtasks}</h3>`
+    +editBtn(`<button type="button" class="add-subtask" onclick="openNewChild(${t.id})">+ ${T[LANG].addSubtask}</button>`)
+    +'</div>'
+    +(kids.length
+      ? '<ul>'+kids.map(k=>`<li><button type="button" class="linklike" onclick="openDetail(${k.id})">${esc(titleOf(k))}</button>`
+        +(k.status==='done'?` <span class="muted">(${T[LANG].stDone})</span>`:'')+'</li>').join('')+'</ul>'
+      : '')
+    +'</section>';
+}
+function openModal(html){
+  const d=$('#detail');
+  // Opening a popup must not move the page: remember the scroll
+  // position and put it back if showing the dialog shifts it
+  // (2026-12-28 user report: member/section editors jumped to
+  // the page top).
+  const sx=scrollX, sy=scrollY;
+  if(!d.open) LAST_FOCUS=document.activeElement;
+  d.innerHTML=`<button class="drawer-close" onclick="closeDetail()" aria-label="${T[LANG].close}">×</button>`+html;
+  document.documentElement.classList.add('modal-open');
+  if(!d.open) d.showModal();
+  if(scrollX!==sx||scrollY!==sy) scrollTo(sx,sy);
+  bindAssigneePickers(d.querySelector('#ticketForm'));
+  snapshotModal();
+  d.scrollTop=0;
+  d.oncancel=ev=>{ev.preventDefault();closeDetail();}; // Esc
+  d.onclick=ev=>{ // click on the backdrop closes the popup
+    const r=d.getBoundingClientRect();
+    if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)
+      closeDetail();
+  };
+  d.onclose=()=>{document.documentElement.classList.remove('modal-open');
+    if(OPEN_TICKET){OPEN_TICKET=null;OPEN_COMMENT=null;setHash();}};
+}
+function closeModal(){const d=$('#detail');if(d&&d.open)d.close();}
+// A ticket named by the launch destination / URL hash is opened
+// as soon as it exists in DATA, retrying after the background
+// refresh and auth reload (2026-12-29: opening once against the
+// fast first paint silently did nothing when the ticket was
+// not in that copy yet). Once opened (or closed by the person)
+// it is not reopened by later refreshes.
+let _hashTicketDone=false;
+let _pendingDestChoices=null; // several reminder destinations
+function tryOpenHashTicket(){
+  if(_hashTicketDone||!DATA) return;
+  if(_pendingDestChoices&&_pendingDestChoices.length>1){
+    const choices=_pendingDestChoices; _pendingDestChoices=null;
+    _hashTicketDone=true;
+    showDestPicker(choices);
+    return;
+  }
+  if(!HASH_TICKET){_hashTicketDone=true;return;}
+  if(DATA.tickets.some(x=>x.id===HASH_TICKET)){
+    _hashTicketDone=true;
+    openDetail(HASH_TICKET,HASH_COMMENT);
+  }
+}
+// The DM listed several items and Discord did not say which
+// button was pressed: offer each destination by name instead
+// of landing on the board with no ticket open.
+function showDestPicker(dests){
+  const d=$('#confirmDlg'), t=T[LANG];
+  const label=dest=>{
+    const m=/^ticket:(\d+)$/.exec(dest);
+    if(m){const tk=DATA.tickets.find(x=>x.id===Number(m[1]));
+      return tk?titleOf(tk):t.ticket+' '+m[1];}
+    return dest==='waiting'?t.waiting:dest==='timeline'?t.timeline:t.board;
+  };
+  d.innerHTML=`<p class="confirm-msg">${esc(t.reminderPick)}</p>
+    <div class="tform-actions" style="flex-direction:column;align-items:stretch">
+      ${dests.map((dest,i)=>`<button type="button" class="dest-pick" data-i="${i}">${esc(label(dest))}</button>`).join('')}
+      <button type="button" class="confirm-cancel">${esc(t.close)}</button>
+    </div>`;
+  const finish=()=>{if(d.open)d.close();
+    if(!$('#detail').open)document.documentElement.classList.remove('modal-open');};
+  d.querySelectorAll('.dest-pick').forEach(btn=>{
+    btn.onclick=()=>{
+      const dest=dests[Number(btn.dataset.i)]; finish();
+      const m=/^ticket:(\d+)$/.exec(dest);
+      if(m) openDetail(Number(m[1]));
+      else{SCOPE='team';PAGE=dest==='waiting'?'waiting'
+        :dest==='timeline'?'timeline':'board';setHash();render();}
+    };
+  });
+  d.querySelector('.confirm-cancel').onclick=finish;
+  d.oncancel=ev=>{ev.preventDefault();finish();};
+  document.documentElement.classList.add('modal-open');
+  d.showModal();
+}
+async function openDetail(id,commentNum){
+  const t=DATA.tickets.find(x=>x.id===id);
+  if(!t) return;
+  if(OPEN_TICKET!==id&&!await confirmDiscard()) return;
+  if(OPEN_TICKET!==id) pushNav();
+  OPEN_TICKET=id; OPEN_COMMENT=commentNum||null; setHash();
+  const proj=DATA.projects.find(p=>p.id===t.project_id);
+  const where=[proj?proj.name:'',t.area||'',t.deliverable||''].filter(Boolean).join(' / ');
+  openModal(`<div class="detail-head"><h2>${esc(titleOf(t))}</h2>
+    <p class="meta">${where?esc(where)+' ・ ':''}${bnderTag(t)}
+    <button type="button" class="btn-small" onclick="copyTicketLink(this)">${T[LANG].copyLink}</button>
+    ${parentLabel(t)?'<br>'+parentLabel(t):''}</p></div>`
+     +ticketForm(t,null,false,subtasksHtml(t))
+    +`<section class="comments" id="comments"><h3>${T[LANG].comments}</h3>
+       <div id="commentList"><p class="muted">${T[LANG].loadingComments}</p></div>
+       <form id="commentForm" class="comment-form" novalidate>
+              <label class="comment-label"><span>${T[LANG].comments}${reqMark()}</span>
+              <textarea name="text" rows="3" maxlength="4000" required placeholder="${T[LANG].commentPlaceholder}"${canEdit()?'':' disabled'}></textarea></label>
+              <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${T[LANG].postComment}</button>`)}</div>
+              <p id="commentResult" class="muted"></p></form>
+     </section>`);
+  const f=$('#ticketForm');
+  f.onsubmit=async ev=>{ev.preventDefault();await saveTicket(id,f);};
+  const cf=$('#commentForm');
+  if(cf) cf.onsubmit=async ev=>{ev.preventDefault();await postComment(id,cf);};
+  loadComments(id);
+}
+function openNew(waitingId,title,takeAsMine){
+  OPEN_TICKET=null; OPEN_COMMENT=null;
+  // A new ticket starts in the project being filtered to, if any.
+  const projId=(PROJECT_FILTER&&PROJECT_FILTER!=='__none__')?PROJECT_FILTER:null;
+  // タスクを引き受ける: the person who clicked is already the
+  // main assignee when the creation form opens.
+  const assignees=(takeAsMine&&meId())
+    ?[{discord_id:meId(),member:meName(),role:'main'}]:[];
+  openModal(`<div class="detail-head"><h2>${T[LANG].newTicket}</h2></div>`
+    +ticketForm({title:title||'',start_date:today(),end_date:'',status:'todo',description:'',assignees,project_id:projId},waitingId,true));
+  const f=$('#ticketForm');
+  f.onsubmit=async ev=>{ev.preventDefault();await saveTicket(null,f);};
+}
+// New ticket as a child of the given parent: the parent select
+// comes pre-set to that ticket.
+async function openNewChild(parentId){
+  const par=ticketById(parentId);
+  if(!par) return;
+  if(!await confirmDiscard()) return;
+  OPEN_TICKET=null; OPEN_COMMENT=null;
+  openModal(`<div class="detail-head"><h2>${T[LANG].addSubtask}</h2>
+    <p class="meta">↳ ${T[LANG].childOf}: ${esc(titleOf(par))}</p></div>`
+    +ticketForm({title:'',start_date:today(),end_date:'',status:'todo',
+      description:'',assignees:[],parent_id:parentId,
+      project_id:par.project_id||null,
+      section_id:par.section_id||null},null,true));
+  const f=$('#ticketForm');
+  f.onsubmit=async ev=>{ev.preventDefault();await saveTicket(null,f);};
+  const titleInput=f.querySelector('input[name="title"]');
+  if(titleInput) titleInput.focus({preventScroll:true});
+}
+// Help is per menu (2026-12-28 user instruction): each menu
+// heading carries its own ? ヘルプ button, opening that menu's
+// explanation with one operation GIF per thing you can do
+// (help/<lang>/<item>.gif, generated by
+// deploy/make-help-gifs.py, which also generates the
+// PAGE_HELP table below). Items are grouped by function, and
+// each GIF is a screenshot sequence of this real screen, not
+// a drawn mock. GIFs are per language (2026-12-28 user
+// instruction): the English help shows the English screen,
+// sample data included. GIFs load only when the popup opens.
+const helpBtn=page=>`<button type="button" class="page-help" onclick="openHelp('${page}')" aria-label="${esc(T[LANG].help)}"><span class="help-q" aria-hidden="true">?</span>${T[LANG].help}</button>`;
+const PAGE_HELP={
+ board:{ja:{body:"未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。「自分の作業」では自分の担当だけが出ます。チケットの作成・編集はポップアップで行います（Bnder連携時はBnderへ反映され、未導入時はこのアプリに保存されます）。"},
+  en:{body:"To Do / In Progress / Done status columns show where things stand. Overdue, Due Soon and No Due Date show as card tags and filters. My Work shows only your tickets. Tickets are created and edited in a popup (written through to Bnder where it is introduced; kept in this app where it is not)."},items:[
+   ["board-filter","絞り込み：プロジェクト・セクション・メンバーのドロップダウンと、期間の絞り込み（すべて・遅れあり・期間中・7日以内・期限不明・担当未定）で絞れます。セクションは担当者の所属ではなく、チケットに付けたセクションで判定します。「フィルタをクリア」でまとめて解除できます。","Filtering: the Project, Section and Member dropdowns plus the period filter (All / Overdue / In Period / Within 7 Days / No Due Date / Unassigned) narrow the board. Section is judged by the section set on each ticket, not by assignees' memberships. Clear Filters removes them all at once."],
+   ["board-tickets","チケットの操作：カードをクリックするとポップアップで見て編集できます。「+ チケットを作成」で新しいチケットを作れます（タイトル・開始日・終了日・プロジェクトが必須、担当は未定でも可）。カードの「完了」ボタンでその場で完了にできます。","Ticket Operations: click a card to view and edit it in a popup. New Ticket creates a ticket (title, start date, end date and project required; the assignee may stay unassigned). A card's Done button completes it on the spot."],
+   ["board-drag","ドラッグ：カードを別の列へドラッグするとステータスが変わります。タスクを別のタスクに重ねると子チケットになります（親子はこのアプリ上だけの設定です）。","Dragging: drag a card to another column to change its status. Drop a task onto another task to make it a child (parent/child lives only in this app)."],
+   ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (to Bnder where it is introduced). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
+   ["ticket-comment","コメント・リンク・削除：「リンクをコピー」でそのチケットを直接開くリンクをコピーできます。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクがコピーされます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。","Comments, Links, Deletion: Copy Link copies a link that opens the ticket directly. Comments are posted at the bottom of the popup; clicking a comment number copies a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."],
+  ]},
+ waiting:{ja:{body:"誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。"},
+  en:{body:"Things someone has been asked to take on, still awaiting their answer. This is its own item, not a board status. Until they agree, it is not their assignment or their delay. My Work shows only items addressed to you."},items:[
+   ["waiting-actions","担当依頼中の操作：「タスクを引き受ける」で、自分が主担当になった状態でチケット作成画面が開きます。チケットが作られるとこの項目は自動で完了になります。チケットを作るまでもないものは「完了」で消せます。「DMでリマインド」で対象へ、担当依頼中へ直接起動するボタン付きのDMを送れます（Task Managerにはこの項目が無いため）。返事が無いまま2週間たつと、自動でもDMが届きます。","Assignment Pending: Take This Task opens the ticket creation form with you already set as the main assignee; once the ticket is created, the item completes itself. Done clears an item that does not need a ticket. Remind by DM sends the person a DM with a button that launches the Activity straight to Assignment Pending (Task Manager has no such item). With no answer for 2 weeks, a DM also arrives automatically."],
+  ]},
+ timeline:{ja:{body:"ガントチャートで各作業の期間が見えます。マイルストーンはプロジェクトごとに1列で横並びです（◆、日付と名前のラベル付き、破線がその日付）。マイルストーンがまだ無いプロジェクトでも線が出て、線をクリックして追加できます。期限不明の作業は下に並びます。"},
+  en:{body:"A Gantt chart of each period. Milestones sit one row per project, side by side (◆ with a date-and-name label, dashed line at its date). The line shows even for a project with no milestones yet; click it to add one. Tasks with no due date are listed below."},items:[
+   ["timeline-bars","バーの操作：バーをクリックするとポップアップでチケットを見て編集できます。バーをドラッグすると期間全体が動き、左端・右端をドラッグすると開始日・終了日だけが変わります。どちらも保存されます（Bnder連携時はBnderへ反映されます）。開始日が無いバーは終了日だけが動きます。","Bars: click a bar to view and edit the ticket in a popup. Dragging a bar moves the whole period; dragging its left or right edge changes only the start or end date. Both are saved (written through to Bnder where it is introduced). A bar with no start date moves only its end date."],
+   ["timeline-view","表示の切り替え：「全体」「年」「月」「週」「日」のボタンで日付を見る単位を切り替えられます（細かい調整は「日」）。「前へ」「次へ」で表示する期間をずらし、「今日へ」で戻ります。チャートは横方向にスクロールでき、何もないところをドラッグしても横に動かせます。名前と日付の列は固定表示です。","View Controls: the All / Year / Month / Week / Day buttons switch the scale dates are viewed at (Day for fine adjustments). Earlier / Later shift the visible window and Today brings it back. The chart scrolls sideways, and dragging an empty part pans it; the name and date columns stay fixed."],
+   ["timeline-milestones","マイルストーン：◆やそのラベルをクリックすると、チップで名前と日付を編集できます。◆やラベルをドラッグすると日付だけが動きます。マイルストーンの線をクリックすると、その日付で追加するチップが出ます。どちらも保存されます（Bnder連携時はBnderへ反映されます）。Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。","Milestones: click a ◆ or its label to edit name and date in the chip; drag it to move just the date. Clicking a milestone line opens the chip to add one at that date. Both are saved (written through to Bnder where it is introduced). Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day."],
+  ]},
+ work:{ja:{body:"プロジェクトごとに作業が並び、親チケットの下に子チケットが字下げして続きます。完了済みは畳んであります。「自分の作業」では、この端末だけに保存される個人タスクも使えます。"},
+  en:{body:"Tasks are grouped by project, with children indented under their parent. Done items are folded away. In My Work there are also personal tasks saved on this device only."},items:[
+   ["work-list","作業一覧：プロジェクトごとに並び、親チケットの下に子チケットが字下げして続きます。タイトルをクリックするとポップアップで見て編集できます。プロジェクト・セクション・メンバーと期間の絞り込みはボードと同じものが使えます。完了した作業は「完了済み」をクリックすると開きます。","All Tasks: grouped by project, children indented under their parent. Click a title to view and edit it in a popup. The same project, section, member and period filters as the board apply. Click Done to unfold completed work."],
+   ["personal-tasks","個人タスク（「自分の作業」の作業一覧）：書いて「追加」で足せます。この端末だけに保存されます。チェックで完了に、×で削除できます（削除は確認が出ます）。","Personal Tasks (in My Work's All Tasks): type one and Add it; they are saved on this device only. Check to complete, × to delete (with confirmation)."],
+  ]},
+ people:{ja:{body:"組織図はサークル名の下に代表者、その下にセクションごとにリーダーとメンバーが並びます。リーダーは1人で、複数人を上に置きたい場合はサブセクションを重ねます。タスクの割り当て状況では、担当数・遅れ・期限不明・担当依頼中の件数が名前の横に出ます。"},
+  en:{body:"The organization chart shows the representative under the circle name, then each section with its leader and members. A section has one leader; nest subsections to put several people over a section. Task Assignments shows assigned, overdue, no-due-date and assignment-pending counts next to each name."},items:[
+   ["people-view","メンバーを見る：組織図の名前をクリックすると、その人の所属セクションと役割の一覧が開きます（そこの「ボードで見る」でその人のボードへ移ります）。タスクの割り当て状況の名前をクリックすると、ボード等のメンバーのドロップダウンがその人に設定されます。","Viewing People: clicking a name in the organization chart opens their sections and roles (See on Board there goes to their board). Clicking a name in Task Assignments sets the Member dropdown on the board, timeline and work list to that person."],
+   ["people-sections","セクションの管理（マネージャーのみ。マネージャーロールが無いサーバーではサーバー管理者）：組織図の欄外（図の下）の「+ セクションを追加」で作り、「セクションを編集」で名前・リーダー・親セクションと「ボードの絞り込みに出す」を変えられます。セクションの箱をドラッグすると配置を変えられます。別のセクションの箱や枝へ落とすとその下に入り、セクションとその下のセクションの間に現れる帯へ落とすと真ん中に入って中間セクションになり、箱の左右の端へ落とすと並び替わり、代表者の枠やその下の帯へ落とすと代表者の直下に入ります（サークル名へ落とすと最上位に戻ります）。","Managing Sections (managers only; server administrators where there is no Manager role): Add Section below and outside the chart creates one; Edit Section changes name, leader, parent and Show in Board Filter. Dragging a section box rearranges it: onto another box or branch nests it, onto the band between a section and the sections under it makes it an intermediate section, onto a box's left/right edge reorders it, and onto the representative box or the band under it puts it directly under the representative (dropping on the circle name brings it back to the top level)."],
+   ["people-members","メンバーの配置：メンバーをセクションへドラッグするとそのセクションへ移ります。リーダーの枠や代表者の枠へドラッグするとリーダー／代表者が交代し、リーダーを別のセクションへ移すとリーダーを降ります。「所属・役割を設定」で自分のセクション（複数可）とセクション内での役割を付け替えられます。","Placing Members: drag a member onto a section to move them there. Dragging onto the leader or representative slot changes who holds it; dragging a leader elsewhere steps them down. Set Section & Role changes your own sections (several allowed) and your role in each."],
+  ]},
+ decisions:{ja:{body:"設定されたフォーラムのスレッドだけが議題として並びます。会話から拾うのではなく、スレッドそのものが基準です。個人の未完了タスクにはしません。"},
+  en:{body:"Only threads from the chosen forum are topics. They are not picked out of conversation, and they are not turned into personal tasks."},items:[
+   ["decisions-topics","議題を見る・作る・編集する：タイトルをクリックすると説明と画像がポップアップで出て、「Discordで開く」でそのスレッドをDiscordで開けます。「+ 議題を作成」でDiscordにスレッドを作れます（タイトル・説明が必須。タグ必須のフォーラムではタグも必須。画像は任意）。ポップアップの「議題を編集」でタイトル・説明・画像を変更できます（説明と画像は、このアプリから作成した議題だけ変更できます）。","Topics: click a title to see its description and image in a popup, and Open in Discord to open that thread in Discord. Create Topic makes a real Discord thread (title and description required, tag too where the forum requires one; image optional). Edit Topic in the popup changes the title, description and image (description and image only for topics created from this app)."],
+   ["decisions-state","議題の振り分け：「解決」「ボツとしてマーク」で進行中の議題を振り分けられます。「復活させる」で解決・ボツになった議題を進行中に戻せます。","Sorting Topics: Resolved / Mark as Dropped sorts an open topic. Revive brings a resolved or dropped topic back to open."],
+  ]},
+ files:{ja:{body:"そのサーバーに設定した共有ドライブのファイルが見えます。Googleログインは不要で、DiscordのActivityから開くと自動で認証されます。操作できるのはサーバーのメンバーだけです。未設定のサーバーでは「ファイル」ボタンがDisabledになります。"},
+  en:{body:"Files in the shared drive set for this server. No Google login is needed; opening from the Discord Activity authenticates you automatically. Only server members can operate on files. Where no drive is set, the Files button is disabled."},items:[
+   ["files-browse","ファイルを見る・端末で編集する：フォルダ名をクリックすると中へ入り、上のパンくずで戻れます。画像・PDF・テキスト・音声・動画、Word・Excel・PowerPoint、Googleドキュメント等は、ファイル名をクリックするとこの画面の中でプレビューできます（100MBまで。Office系はまず簡易表示で開き、DriveでPDFに変換でき次第、実際のレイアウト表示に切り替わり、テキスト系はその場で編集してDriveへ保存できます）。「端末で編集」を押すとブラウザで編集セッションページが開きます。フォルダの「フォルダごと端末で編集」では、フォルダの中身を構造ごと書き出して監視し、変更・新規ファイル・新規サブフォルダをDriveへ自動で反映します（削除は反映されません。1000件・合計2GBまで、100MB超のファイルとGoogleドキュメント等は書き出し対象外です）。そこで保存先を選んで書き出し、拡張子に紐づけられたアプリで開いて保存すると、ページを開いている間はDriveへ自動で反映されます（置き換え不要）。保存先を選べないブラウザでは、ダウンロードして編集し、保存したファイルをページへドロップして反映します。Google Drive for Desktopで共有ドライブを直接編集する場合は、保存すればそのままDriveへ反映されます。チェックアウト中は他の人は編集・置き換えできず（プレビューとダウンロードはできます）、名前変更・移動・ゴミ箱への移動は本人も含めできません。あわせてDrive側でも対象ファイル（フォルダの場合は配下の全ファイル）が読み取り専用になるため、Google DriveやDrive for Desktopから直接編集することもできません（チェックイン・強制解除・7日の自動解除で読み取り専用も解けます。ただし編集権限を持つ人はDrive側で読み取り専用を外すことができ、ゴミ箱への移動は読み取り専用でも止められません。Drive側で読み取り専用が外されていた場合や、対象（フォルダの場合は配下のファイル）がDrive側でゴミ箱へ移動された場合は、管理者の強制解除と同じ扱いになります（フォルダの場合は配下の1件でも該当したら全体を解除。ロックが解け、監視は終了しますが端末のファイルは残ります）。本人の反映保存で一時的に解除している間は、この判定の対象になりません）。編集が終わったら編集セッションページの「完了（チェックイン）」でロックを解除します（一時コピーは削除されます）。ページを閉じてしまった場合は、ファイル一覧の「編集を再開」から続きを開くか、「チェックイン」で解除できます。ロックは7日で自動解除され、管理者はいつでも強制解除できます。本人がチェックインせずに解除された場合（管理者の強制解除、Drive側で読み取り専用が外された、Drive側でゴミ箱へ移動された、7日の自動解除）は、理由と対象・時刻を本人へDMで知らせ、編集セッションページにも理由が表示されます（この通知はDMリマインドの設定に関わらず送ります）。端末のファイルはそのまま残ります。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認して下さい。実行系のファイルは開かずダウンロードだけです。","Browsing and Editing Files: click a folder name to go inside; the breadcrumb above takes you back. Images, PDFs, text, audio, video, Word, Excel, PowerPoint and Google documents preview inside this page when you click the file name (up to 100MB; Office files open in a simplified view first and switch to the real layout once Drive has converted them to PDF, and text files can be edited there and saved back to Drive). Edit on Device opens an edit-session page in your browser. Edit Folder on Device writes a whole folder tree out together and watches it, reflecting changes, new files and new subfolders back to Drive automatically (deletions are not reflected; up to 1000 files / 2GB total, files over 100MB and Google documents are not written out): choose where to save the file there, open it with the app associated with its extension and save, and the change reflects back to Drive automatically while that page stays open (no Replace needed). In a browser without a save-location picker, download the file, edit it, and drop the saved file onto that page. With Google Drive for Desktop, editing the shared drive there and saving reflects to Drive as usual. While checked out, other people cannot edit or replace it (preview and download still work), and rename/move/trash are blocked for everyone. The file (for a folder, every file under it) is also made read-only in Drive itself, so it cannot be edited directly in Google Drive or Drive for Desktop either (check-in, force-release and the 7-day auto-release lift the read-only restriction too; note that anyone with editor rights can remove the read-only restriction in Drive, and trashing is not blocked by it. If the restriction is found removed in Drive, or the target (for a folder, a file under it) is found moved to Drive's trash, it is treated exactly like an admin force-release -- for a folder, even one file under it affected releases the whole lock; watching stops and the file on that device stays. The temporary lift during the owner's own reflected saves does not trigger this). Finish with Finish (Check In) on the edit-session page to release the lock (the temporary copy is deleted). If you closed that page, resume from the file list or check in there. Locks auto-release after 7 days, and an admin can force-release at any time. Whenever a checkout ends without the owner checking in (admin force-release, the read-only restriction removed in Drive, the target moved to Drive's trash, or the 7-day auto-release), the owner is told the reason, target and time by DM and on the edit-session page (this notice is sent regardless of the DM reminder setting); the file on that device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. Executable files only download."],
+   ["files-organize","ファイルの整理：「新規フォルダ」でフォルダを作り、「アップロード」で複数ファイルを、「フォルダごとアップロード」でフォルダ構造ごと追加できます（同名フォルダがあればその中へ合流し、空フォルダも作ります。端末からDriveへ直接送るので大きいファイルも可）。ファイル／フォルダをこの画面へドラッグ＆ドロップしても、いま開いているフォルダへ追加できます。複数ファイルは同時に4件まで並列で送ります。進捗パネルには全体（何件中何件・合計容量・速度・残り時間）と各ファイルの進捗が出て、失敗したファイルは理由付きで残り、他は続行します。各ファイルの「名前を変更」「移動」「置き換え」「ゴミ箱へ移動」で整理できます。削除はGoogle Driveと同じくゴミ箱への移動で、完全削除はしません。「再読み込み」で一覧を最新にできます。","Organizing Files: New Folder creates a folder and Upload adds several files at once and Upload Folder adds a whole folder tree (merging into a same-name folder where one exists, empty folders included; sent straight from your device to Drive, so large files work too). Dragging files or folders onto this page also adds them to the folder you have open. Several files send in parallel, up to four at a time. The progress panel shows the overall count, total size, speed and time left plus each file; a failed file stays listed with its reason while the rest continue. Each file's Rename / Move / Replace / Move to Trash organizes it; delete moves to trash as in Google Drive, never permanently. Reload refreshes the list."],
+  ]},
+ admin:{ja:{body:"管理者向けの設定はすべてこのタブに集まっています。タブ自体が管理者（管理者ロール保持者とサーバー管理者。管理者ロールが無いサーバーではサーバー管理者だけ）にだけ出ます。"},
+  en:{body:"Every admin setting lives in this tab. The tab itself shows only to admins (admin-role holders and server administrators; only server administrators where there is no admin role)."},items:[
+   ["admin-members","メンバーまわりの設定：「メンバーとして数えるロール」で、メンバーとして数えるロールを選べます（未設定ではサーバーの全員）。「ロールからインポート」では必要なロールだけ選んでセクションとして取り込めます（ロール名がそのままセクション名になり、保持者がメンバーになります）。「同一人物のアカウント」では本アカウント（上）とサブアカウント（下）を手動で紐づけられます。名前では判定せず、サブアカウントで開いても本アカウントと同じ人物として動きます。","Member Settings: Role Counted as Members chooses which role's holders count as members (not set means everyone in the server). Import from Roles turns chosen roles into sections named after the role, with their holders as members. Same-Person Accounts links a main account (top) and a subaccount (bottom) by hand, never by name; opening with the subaccount then behaves exactly as the main account."],
+   ["admin-server","サーバーまわりの設定：「共有ドライブ設定」で、そのサーバー専用の共有ドライブとナレッジベースURLを設定できます（空にすると未設定に戻り、ボタンがDisabledになります）。「拾うフォーラム」で、チームで相談に拾うフォーラムを変更できます。「ロゴ」で、ヘッダーのサークル名の横に出るロゴ画像を設定・変更できます。「DMリマインド」で、Activityを直接起動するボタン付きDMの有効・無効を切り替えられます。Bnder連携時はTask Managerでまかなえない分（担当依頼中・副担当の期限・Bnder未連携チケットの主担当の期限）だけ、Bnder未導入時は担当割当・コメント・期限・マイルストーンも含めてProject Trackerが送ります。進捗確認botとは棲み分けてあり、同じ件で重ねて催促しません。","Server Settings: Shared Drive Settings sets this server's shared drive and knowledge-base URL (empty means unset, and the buttons stay disabled). Forum to Pull From changes which forum Team Discussion topics come from. Logo sets the image shown in the header next to the circle name. DM Reminders turns on or off the DMs with a button that launches the Activity straight to the item: only what Task Manager cannot cover where Bnder is introduced (assignment-pending, sub assignees' deadlines, the main assignee of a ticket not yet in Bnder), and assignments, comments, deadlines and milestones as well where it is not. It is divided from the progress-check bot so the same item is never nagged about twice."],
+  ]},
+};
+// Help text is stored as "見出し：文。文。" per function. It is
+// rendered with a real heading (large serif) and one bullet per
+// sentence, never as one dense paragraph at body size: the jump
+// ratio between heading and body is what makes it scannable
+// (2026-12-28 user report). The GIF URL carries the build, so a
+// regenerated GIF is never shadowed by a cached older one under
+// the same file name (the dummy-shape GIFs reused these names).
+function helpSentences(text){
+  if(LANG==='ja')
+    return text.split(/(?<=。)/).map(s=>s.trim()).filter(Boolean);
+  return text.replace(/e\.g\./g,'e.g\u0001')
+    .split(/(?<=\.)\s+/).map(s=>s.replace(/e\.g\u0001/g,'e.g.').trim())
+    .filter(Boolean);
+}
+function openHelp(page){
+  const h=PAGE_HELP[page]; if(!h) return;
+  const t=T[LANG];
+  const label={board:t.board,waiting:t.waiting,timeline:t.timeline,work:t.work,
+    people:t.people,decisions:t.decisions,files:t.filesScope,
+    admin:t.adminScope}[page];
+  const build=encodeURIComponent(window.PROJECT_TRACKER_BUILD||'');
+  const items=h.items.map(([gif,ja,en])=>{
+    const text=LANG==='ja'?ja:en;
+    const cut=text.indexOf(LANG==='ja'?'：':':');
+    const title=cut>0?text.slice(0,cut):text;
+    const rest=cut>0?text.slice(cut+1):'';
+    const bullets=helpSentences(rest)
+      .map(s=>`<li>${esc(s)}</li>`).join('');
+    return `<section class="help-item"><h3>${esc(title)}</h3>`
+      +`<ul class="help-points">${bullets}</ul>`
+      +`<img class="help-gif" loading="lazy" src="help/${LANG}/${gif}.gif?v=${build}" alt="${esc(title)}"></section>`;
+  }).join('');
+  const intro=helpSentences(h[LANG].body)
+    .map(s=>`<li>${esc(s)}</li>`).join('');
+  openModal(`<div class="detail-head"><h2>${esc(label)} — ${t.help}</h2></div>
+    <ul class="help-points help-intro">${intro}</ul>
+    ${items}
+    <div class="tform-actions"><button type="button" onclick="closeDetail()">${t.close}</button></div>`);
+}
+async function closeDetail(force){
+  if(!force&&!await confirmDiscard()) return;
+  MODAL_BASELINE=null;
+  closeModal();
+  if(OPEN_TICKET){OPEN_TICKET=null;OPEN_COMMENT=null;setHash();}
+  if(LAST_FOCUS&&LAST_FOCUS.focus)LAST_FOCUS.focus({preventScroll:true});
+}
+// Copying inside the Discord Activity frame (2026-12-29 user
+// report: the copy button did nothing): the async clipboard API
+// is denied there, and the old fallback appended its textarea to
+// <body> -- outside the modal <dialog>, whose top layer makes
+// everything behind it unfocusable, so execCommand('copy')
+// silently failed while the button still said "copied". The
+// fallback now lives inside the open dialog, success is checked,
+// and if copying is impossible the link is shown selected for
+// manual copying instead of pretending it worked.
+async function copyText(text,btn){
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true;}
+  catch(e){
+    const host=document.querySelector('dialog#detail[open]')||document.body;
+    const ta=document.createElement('textarea');ta.value=text;
+    ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+    host.appendChild(ta);ta.focus();ta.select();
+    ta.setSelectionRange(0,text.length);
+    try{ok=document.execCommand('copy');}catch(_){ok=false;}
+    ta.remove();
+    if(btn&&btn.focus)btn.focus({preventScroll:true});
+  }
+  if(btn){
+    const old=btn.textContent;
+    btn.textContent=ok?T[LANG].copied:T[LANG].copyFailed;
+    setTimeout(()=>{btn.textContent=old;},ok?1600:4000);
+  }
+  if(!ok) showCopyFallback(text);
+  return ok;
+}
+function showCopyFallback(text){
+  const host=document.querySelector('dialog#detail[open]')||document.body;
+  let box=host.querySelector('.copy-fallback');
+  if(!box){
+    box=document.createElement('p');box.className='copy-fallback';
+    box.innerHTML=`<label>${esc(T[LANG].copyFailed)}<input readonly></label>`;
+    host.appendChild(box);
+  }
+  const input=box.querySelector('input');
+  input.value=text;input.focus();input.select();
+}
+// The shareable link is the public page, never the Activity frame
+// URL (discordsays.com, useless outside Discord): inside Discord
+// build the GitHub Pages URL with this circle attached.
+const pageUrl=()=>IN_DISCORD
+  ?((DATA&&DATA.frontend_url)||PT_CONFIG.frontendUrl
+    ||'https://example.github.io/project-tracker/')
+    +'?circle='
+    +encodeURIComponent(CIRCLE||'')+hashFor()
+  :location.href.split('#')[0]+hashFor();
+function copyTicketLink(btn){copyText(pageUrl(),btn);}
+// Clicking a comment number points the address bar at that comment
+// and copies the link.
+function commentLink(n,btn){
+  OPEN_COMMENT=n; setHash();
+  copyText(pageUrl(),btn);
+  const el=document.getElementById('comment-'+n);
+  if(el){el.scrollIntoView({behavior:'smooth',block:'center'});flash(el);}
+}
+const commentDate=v=>v?new Date(v).toLocaleString(LANG==='ja'?'ja-JP':'en-GB',
+  {year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+let COMMENTS=[];
+function renderComments(data){
+  const box=$('#commentList'); if(!box) return;
+  const list=(data&&data.comments)||[];
+  COMMENTS=list;
+  // Editing is the author's own; deleting is the author's or an
+  // admin's (2026-12-29). The API enforces the same rule.
+  const mine=c=>canEdit()&&meId()&&String(c.author_id||'')===meId();
+  box.innerHTML=(data&&!data.linked&&!data.local?`<p class="muted">${T[LANG].commentsUnlinked}</p>`:'')
+    +(list.length?list.map(c=>`<article class="comment" id="comment-${c.number}">
+        <p class="comment-head"><button type="button" class="comment-num" onclick="commentLink(${c.number},this)" data-tip="${T[LANG].copyLink}">#${c.number}</button>
+        <span class="comment-author">${esc(c.author_name||'')}</span>
+        <span class="muted">${esc(commentDate(c.created_at))}</span>
+        ${mine(c)?`<button type="button" class="btn-small" onclick="editComment(${c.number})">${T[LANG].editComment}</button>`:''}
+        ${(mine(c)||(canEdit()&&isAdmin()))?`<button type="button" class="btn-small danger" onclick="deleteComment(${c.number})">${T[LANG].deleteComment}</button>`:''}</p>
+        <div class="comment-body md">${discordMarkdown(c.text)}</div></article>`).join('')
+      :`<p class="muted">${T[LANG].noComments}</p>`);
+  if(OPEN_COMMENT){
+    const el=document.getElementById('comment-'+OPEN_COMMENT);
+    if(el){el.scrollIntoView({block:'center'});flash(el);}
+  }
+}
+async function loadComments(id){
+  try{
+    const circle=CIRCLE;
+    const res=await fetch(API_BASE+'/api/tickets/'+id+'/comments?circle='
+      +encodeURIComponent(circle),{credentials:'include'});
+    if(!res.ok) throw new Error(res.status);
+    if(OPEN_TICKET===id) renderComments(await res.json());
+  }catch(e){
+    const box=$('#commentList');
+    if(box&&OPEN_TICKET===id) box.innerHTML=`<p class="muted">${T[LANG].failed}: ${esc(e.message)}</p>`;
+  }
+}
+async function postComment(id,f){
+  const out=$('#commentResult');
+  if(!validateRequired(f)){if(out)out.textContent=T[LANG].requiredMissing;return;}
+  const text=f.text.value.trim();
+  try{
+    const data=await apiPost('/api/tickets/'+id+'/comments',{text});
+    f.reset(); if(MODAL_BASELINE)MODAL_BASELINE.set(f.text,''); renderComments(data);
+    const list=data.comments||[];
+    if(list.length){
+      const el=document.getElementById('comment-'+list[list.length-1].number);
+      if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
+    }
+    reloadData();
+  }catch(e){if(out)out.textContent=T[LANG].failed+': '+e.message;}
+}
+function editComment(n){
+  const c=COMMENTS.find(x=>x.number===n); if(!c) return;
+  const el=document.getElementById('comment-'+n); if(!el) return;
+  const body=el.querySelector('.comment-body'); if(!body) return;
+  body.innerHTML=`<form class="comment-edit-form" novalidate>
+    <textarea rows="3" maxlength="4000" required>${esc(c.text)}</textarea>
+    <div class="tform-actions">
+      <button type="button" onclick="loadComments(OPEN_TICKET)">${T[LANG].cancelEdit}</button>
+      <button type="submit" class="primary">${T[LANG].saveComment}</button></div>
+    <p class="muted comment-edit-result"></p></form>`;
+  const f=body.querySelector('form');
+  f.querySelector('textarea').focus();
+  f.onsubmit=async ev=>{
+    ev.preventDefault();
+    const text=f.querySelector('textarea').value.trim();
+    const out=f.querySelector('.comment-edit-result');
+    if(!text){out.textContent=T[LANG].requiredMissing;return;}
+    try{
+      const data=await apiPost('/api/tickets/'+OPEN_TICKET
+        +'/comments/update',{comment_id:c.id,text});
+      renderComments(data);
+    }catch(e){out.textContent=T[LANG].failed+': '+e.message;}
+  };
+}
+async function deleteComment(n){
+  const c=COMMENTS.find(x=>x.number===n); if(!c) return;
+  if(!await showConfirm(T[LANG].confirmDeleteComment,
+                         T[LANG].deleteComment,true)) return;
+  try{
+    const data=await apiPost('/api/tickets/'+OPEN_TICKET
+      +'/comments/delete',{comment_id:c.id,confirm:true});
+    renderComments(data);
+  }catch(e){alert(T[LANG].failed+': '+e.message);}
+}
+let _savingTicket=false;
+async function saveTicket(id,f){
+  if(_savingTicket) return; // double submit would create twice
+  const out0=$('#formResult');
+  if(!validateRequired(f)){
+    if(out0)out0.textContent=T[LANG].requiredMissing;return;
+  }
+  const startEl=f.querySelector('input[name="start_date"]');
+  const endEl=f.querySelector('input[name="end_date"]');
+  if(startEl&&endEl&&startEl.value&&endEl.value&&endEl.value<startEl.value){
+    markInvalid(endEl,true); // no shake: shake is for unfilled required fields only
+    endEl.focus({preventScroll:false});
+    if(out0)out0.textContent=T[LANG].dateOrder;return;
+  }
+  const fd=new FormData(f);
+  const payload={title:fd.get('title'),status:fd.get('status'),
+    start_date:fd.get('start_date')||null,end_date:fd.get('end_date')||null,
+    description:fd.get('description')||'',
+    parent_id:fd.get('parent_id')?Number(fd.get('parent_id')):null,
+    project_id:fd.get('project_id')||null,
+    section_id:fd.get('section_id')?Number(fd.get('section_id')):null,
+    main_assignee_id:fd.get('main_assignee')||null,
+    sub_assignee_ids:[...new Set(fd.getAll('sub_assignees').filter(Boolean))].filter(id=>id!==fd.get('main_assignee'))};
+  if(f.dataset.waiting) payload.waiting_id=Number(f.dataset.waiting);
+  const out=$('#formResult');
+  _savingTicket=true;
+  try{
+    if(id==null) await apiPost('/api/tickets',payload);
+    else await apiPost('/api/tickets/'+id+'/update',payload);
+    closeDetail(true);await reloadData();
+  }catch(e){if(out)out.textContent=T[LANG].failed+': '+e.message;}
+  finally{_savingTicket=false;}
+}
+async function deleteTicket(id){
+  if(!await showConfirm(bnderOn()?T[LANG].confirmDelete:T[LANG].confirmDeletePlain,T[LANG].del,true)) return;
+  try{
+    await apiPost('/api/tickets/'+id+'/delete',{confirm:true});
+    closeDetail(true);await reloadData();
+  }catch(e){alert(T[LANG].failed+': '+e.message);}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDetail();});
+
+// Discord login: API identifies the visitor from the session cookie.

@@ -52,7 +52,12 @@ color:var(--muted);margin:12px 0}
 // it, and reflect every save back to Drive automatically.
 // The one-file token arrives in the fragment, is removed from
 // the address bar at once, and is kept only in sessionStorage.
-const API='https://example.com/api/project-tracker';
+// Same-origin by default (this page is served from the API
+// host); config.js may override for other deployments.
+const API=(window.PROJECT_TRACKER_CONFIG||{}).apiBase
+  ||(location.protocol.startsWith('http')
+     ?location.origin+'/api/project-tracker'
+     :'https://example.com/api/project-tracker');
 const params=new URLSearchParams(location.search);
 const frag=new URLSearchParams(location.hash.slice(1));
 const LANG=(frag.get('lang')||params.get('lang'))==='en'?'en':'ja';

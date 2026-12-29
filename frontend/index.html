@@ -623,26 +623,36 @@ dialog#previewDlg{overscroll-behavior:contain}
   // Activity cannot be reloaded, so an unversioned app.js kept
   // serving the previous build. Ask version.json without cache
   // and load exactly that app.js; bump version.json on deploy.
-  var BUILD='202612291030';
+  var BUILD='202612291130';
   window.PROJECT_TRACKER_BUILD=BUILD;
   var done=false;
   function load(v){
     if(done)return; done=true;
     var el=document.getElementById('buildStamp');
     if(el)el.textContent='build '+v;
-    var s=document.createElement('script');
-    s.src='app.js?v='+encodeURIComponent(v);
-    document.body.appendChild(s);
+    // Plain scripts sharing one global scope, loaded in order:
+    // deployment config first, then core/i18n/board/ticket/
+    // people/files, startup last. async=false keeps the order.
+    ['config.js','app.js','i18n.js','board.js','ticket.js',
+     'people.js','files.js','main.js'].forEach(function(name){
+      var s=document.createElement('script');
+      s.async=false;
+      s.src=name+'?v='+encodeURIComponent(v);
+      document.body.appendChild(s);
+    });
   }
   // Preload in parallel with the version check so app.js is
   // already arriving when the version resolves (same build in
   // the common case). Inside Discord, preload the SDK bundle
   // too: auth runs behind the first paint but should not wait
   // on a cold download then.
-  var pre=document.createElement('link');
-  pre.rel='preload'; pre.as='script';
-  pre.href='app.js?v='+encodeURIComponent(BUILD);
-  document.head.appendChild(pre);
+  ['config.js','app.js','i18n.js','board.js','ticket.js',
+   'people.js','files.js','main.js'].forEach(function(name){
+    var pre=document.createElement('link');
+    pre.rel='preload'; pre.as='script';
+    pre.href=name+'?v='+encodeURIComponent(BUILD);
+    document.head.appendChild(pre);
+  });
   if(/[?&]frame_id=/.test(location.search)){
     var sdk=document.createElement('link');
     sdk.rel='preload'; sdk.as='script';

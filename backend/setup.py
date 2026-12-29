@@ -1,0 +1,394 @@
+"""Discord Interactions endpoint and /project-tracker-setup."""
+from core import *
+import discussions as discussions_mod
+import members as members_mod
+import reminders as reminders_mod
+
+def cors_headers(origin):
+    configured = os.environ.get("CORS_ORIGIN", "").strip()
+    # Credentialed fetch (session cookie) requires echoing a concrete
+    # origin; "*" cannot be used with credentials.
+    allow = configured or origin or "*"
+    return [("Access-Control-Allow-Origin", allow),
+            ("Access-Control-Allow-Credentials", "true"),
+            ("Access-Control-Allow-Methods", "GET,POST,OPTIONS"),
+            ("Access-Control-Allow-Headers",
+             "Content-Type, X-Edit-Token"),
+            ("Vary", "Origin")]
+
+# --- Discord Interactions endpoint (Entry Point handler) ---
+# The default Entry Point handler (DISCORD_LAUNCH_ACTIVITY) makes
+# Discord post a "started Project Tracker" message in the channel
+# every time someone opens the Activity. With handler=APP_HANDLER
+# the interaction comes here instead and we answer LAUNCH_ACTIVITY
+# (type 12) only -- no channel message, no notification. Requires
+# DISCORD_PUBLIC_KEY in .env (Developer Portal > General
+# Information > Public Key; it is public, but keep it in .env with
+# the rest) and the Interactions Endpoint URL set to
+# https://example.com/api/project-tracker/interactions
+# Signature is Ed25519 over timestamp+body; verified with stdlib
+# only (RFC 8032), no extra dependency on shared hosting.
+_ED_Q = 2**255 - 19
+_ED_L = 2**252 + 27742317777372353535851937790883648493
+_ED_D = (-121665 * pow(121666, _ED_Q - 2, _ED_Q)) % _ED_Q
+_ED_I = pow(2, (_ED_Q - 1) // 4, _ED_Q)
+
+def _ed_decode_point(s):
+    y = int.from_bytes(s, "little") & ((1 << 255) - 1)
+    sign = (s[31] >> 7) & 1
+    if y >= _ED_Q:
+        return None
+    u = (y * y - 1) % _ED_Q
+    v = (_ED_D * y * y + 1) % _ED_Q
+    x = pow(u * pow(v, _ED_Q - 2, _ED_Q) % _ED_Q,
+            (_ED_Q + 3) // 8, _ED_Q)
+    if (v * x * x - u) % _ED_Q:
+        x = x * _ED_I % _ED_Q
+    if (v * x * x - u) % _ED_Q:
+        return None
+    if x & 1 != sign:
+        x = _ED_Q - x
+    return (x, y)
+
+def _ed_add(P, Q):
+    x1, y1 = P; x2, y2 = Q
+    t = _ED_D * x1 * x2 * y1 * y2 % _ED_Q
+    x = (x1 * y2 + x2 * y1) * pow(1 + t, _ED_Q - 2, _ED_Q) % _ED_Q
+    y = (y1 * y2 + x1 * x2) * pow(1 - t, _ED_Q - 2, _ED_Q) % _ED_Q
+    return (x, y)
+
+def _ed_mul(P, e):
+    Q = (0, 1)
+    while e:
+        if e & 1:
+            Q = _ed_add(Q, P)
+        P = _ed_add(P, P)
+        e >>= 1
+    return Q
+
+_ED_B = _ed_decode_point(bytes.fromhex(
+    "5866666666666666666666666666666666666666666666666666666666666666"))
+
+def ed25519_verify(public_key, signature, message):
+    try:
+        if len(public_key) != 32 or len(signature) != 64:
+            return False
+        A = _ed_decode_point(public_key)
+        R = _ed_decode_point(signature[:32])
+        S = int.from_bytes(signature[32:], "little")
+        if A is None or R is None or S >= _ED_L:
+            return False
+        h = int.from_bytes(hashlib.sha512(
+            signature[:32] + public_key + message).digest(), "little")
+        return _ed_mul(_ED_B, S) == _ed_add(R, _ed_mul(A, h))
+    except Exception:
+        return False
+
+def _interactions_log(result, payload_type=None, sig_present=False):
+    """Append one diagnostic line per Interactions request that
+    actually reaches this process (data/interactions.log). If a
+    Discord PING attempt leaves no line here and no access-log
+    entry, it was stopped before the origin (e.g. the host's
+    Imunify360 WebShield JS bot check, which Discord cannot pass).
+    Never log the signature, timestamp, or body."""
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        line = "%s result=%s type=%s sig=%s\n" % (
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            result, payload_type, "yes" if sig_present else "no")
+        with open(os.path.join(DATA, "interactions.log"), "a",
+                  encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
+
+SETUP_COMMAND_NAME = "project-tracker-setup"
+
+def setup_message_payload(guild_id):
+    """The rich message the setup command installs in the channel:
+    the same explanation the pinned launch buttons have carried,
+    as an Embed, plus what an admin may still want to set. The
+    button launches the Activity in this channel; its custom_id
+    carries the guild ID from the start."""
+    return {
+        "embeds": [{
+            "title": "プロジェクト管理ツール『Project Tracker』",
+            "description": (
+                "Bnder TaskManagerと連携した独自のプロジェクト管理"
+                "ツールです。\n"
+                "チームや自分の今やるべきことを見渡して管理する"
+                "ことができます。"
+                "アプリ上でタスクやフォーラムの作成・編集も可能です。"
+                "あらかじめ設定したGoogleドライブのフォルダの"
+                "ファイルの作成・編集・削除もできます。"),
+            "fields": [
+                {"name": "使い方",
+                 "value": "下の「起動」ボタンで、このチャンネルで"
+                          "Project Trackerが開きます。"},
+                {"name": "管理者向け初期設定（任意）",
+                 "value": "起動後「管理者設定」タブで、共有ドライブ、"
+                          "Bnder APIキー、議題を拾うフォーラム、"
+                          "メンバーとして数えるロールを設定できます。"
+                          "未設定でもチケット管理はそのまま使えます。"},
+            ],
+        }],
+        "components": [{
+            "type": 1,
+            "components": [{
+                "type": 2, "style": 1, "label": "起動",
+                "custom_id": f"launch-project-tracker:{guild_id}",
+            }],
+        }],
+        "allowed_mentions": {"parse": []},
+    }
+
+def _setup_find_pinned(channel_id, guild_id):
+    """Existing pinned launch-button message in this channel, so
+    re-running setup edits it instead of posting a second one
+    (the three original servers were set up by hand that way)."""
+    code, pins = discussions_mod._discord_bot_get(
+        f"/channels/{channel_id}/messages/pins?limit=50")
+    if code != 200 or not isinstance(pins, dict):
+        return None
+    custom_id = f"launch-project-tracker:{guild_id}"
+    for item in pins.get("items") or []:
+        message = item.get("message") or {}
+        for row in message.get("components") or []:
+            for comp in row.get("components") or []:
+                if comp.get("custom_id") == custom_id:
+                    return message.get("id")
+    return None
+
+def run_setup(guild_id, channel_id, actor_id=None):
+    """Register this server and install/refresh the setup message
+    in the channel. Idempotent: existing settings are kept, the
+    message is edited in place when it still exists.
+    Returns a result dict for the ephemeral follow-up."""
+    guild_id, channel_id = str(guild_id), str(channel_id)
+    code, guild = discussions_mod._discord_bot_get(f"/guilds/{guild_id}")
+    if code != 200 or not isinstance(guild, dict):
+        return {"ok": False, "error": "guild_unreachable",
+                "detail": "Botがこのサーバーに参加していないか、"
+                          "サーバー情報を取得できませんでした。"
+                          "Project TrackerのBotをサーバーへ招待して"
+                          "から、もう一度実行してください。"}
+    slug, created = register_circle(guild_id, guild.get("name"))
+    payload = setup_message_payload(guild_id)
+    row = _registry_row(guild_id) or {}
+    message_id = row.get("setup_message_id") \
+        if str(row.get("setup_channel_id") or "") == channel_id else None
+    if not message_id:
+        message_id = _setup_find_pinned(channel_id, guild_id)
+    posted = False
+    if message_id:
+        code, _msg = discussions_mod._discord_bot_request(
+            "PATCH", f"/channels/{channel_id}/messages/{message_id}",
+            payload)
+        if code not in (200, 201, 204):
+            message_id = None
+    if not message_id:
+        code, msg = discussions_mod._discord_bot_post(
+            f"/channels/{channel_id}/messages", payload)
+        if code not in (200, 201) or not isinstance(msg, dict) \
+                or not msg.get("id"):
+            return {"ok": False, "error": "post_failed",
+                    "created": created,
+                    "detail": "説明メッセージを投稿できませんでした。"
+                              "このチャンネルでBotに「メッセージを送信」"
+                              "「埋め込みリンク」の権限があるか"
+                              "確認してください。サーバーの登録自体は"
+                              "完了しています。"}
+        message_id = msg["id"]
+        posted = True
+    pin_code, _ = discussions_mod._discord_bot_request(
+        "PUT", f"/channels/{channel_id}/messages/pins/{message_id}")
+    if pin_code == 404:
+        pin_code, _ = discussions_mod._discord_bot_request(
+            "PUT", f"/channels/{channel_id}/pins/{message_id}")
+    _registry_set_setup_message(guild_id, channel_id, message_id)
+    return {"ok": True, "created": created, "posted": posted,
+            "pinned": pin_code in (200, 201, 204),
+            "circle": slug,
+            "circle_name": CIRCLES[slug].get("name") or slug,
+            "message_id": str(message_id)}
+
+def setup_interaction(headers, body):
+    """POST /setup/interaction: the Cloudflare Worker forwards the
+    raw signed slash-command interaction here (no shared secret
+    needed -- the Discord Ed25519 signature is verified again
+    here, with a freshness window and one-shot interaction IDs).
+    Returns (code, result dict) for the Worker's follow-up."""
+    pub = os.environ.get("DISCORD_PUBLIC_KEY", "").strip()
+    sig = headers.get("x-signature-ed25519", "")
+    ts = headers.get("x-signature-timestamp", "")
+    if not pub:
+        return 503, {"ok": False, "error": "public key not configured"}
+    try:
+        fresh = abs(time.time() - int(ts)) <= 300
+        ok = fresh and ed25519_verify(
+            bytes.fromhex(pub), bytes.fromhex(sig),
+            ts.encode() + (body or b""))
+    except (ValueError, TypeError):
+        ok = False
+    if not ok:
+        return 401, {"ok": False, "error": "invalid request signature"}
+    try:
+        payload = json.loads(body or b"{}")
+    except ValueError:
+        return 400, {"ok": False, "error": "bad json"}
+    data = payload.get("data") or {}
+    if payload.get("type") != 2 \
+            or data.get("name") != SETUP_COMMAND_NAME:
+        return 400, {"ok": False, "error": "not a setup command"}
+    guild_id = str(payload.get("guild_id") or "")
+    channel_id = str(payload.get("channel_id") or "")
+    if not guild_id.isdigit() or not channel_id.isdigit():
+        return 200, {"ok": False, "error": "guild_only",
+                     "detail": "このコマンドはサーバーのチャンネルで"
+                               "実行してください。"}
+    member = payload.get("member") or {}
+    try:
+        permissions = int(member.get("permissions") or 0)
+    except (TypeError, ValueError):
+        permissions = 0
+    is_admin = bool(permissions & 0x8)  # Administrator
+    if not is_admin:
+        # 管理者ロール holders may also run it where one is set.
+        slug = resolve_circle(guild_id)
+        role = members_mod.admin_role_id(slug) if slug else None
+        is_admin = bool(role) and role in [
+            str(r) for r in member.get("roles") or []]
+    if not is_admin:
+        return 200, {"ok": False, "error": "admin_required",
+                     "detail": "セットアップはサーバー管理者"
+                               "（Administrator権限）か管理者ロールを"
+                               "持つ人だけが実行できます。"}
+    interaction_id = str(payload.get("id") or "")
+    if interaction_id:
+        con = _registry_db()
+        cur = con.execute(
+            "INSERT OR IGNORE INTO setup_interactions"
+            "(interaction_id,guild_id,at) VALUES(?,?,?)",
+            (interaction_id, guild_id, int(time.time())))
+        con.commit()
+        duplicate = cur.rowcount == 0
+        con.close()
+        if duplicate:
+            return 200, {"ok": True, "duplicate": True,
+                         "detail": "セットアップは既に実行済みです。"}
+    actor = (member.get("user") or {}).get("id")
+    return 200, run_setup(guild_id, channel_id, actor)
+
+def maybe_auto_register(auth, guild_id):
+    """Fallback registration: a logged-in member opening the
+    Activity in a not-yet-registered server registers it (the
+    setup command's origin call can be blocked by the host's bot
+    check; this path rides the member's own authenticated
+    request). Membership is proven by the session's guild list,
+    so arbitrary guild IDs cannot be registered by strangers."""
+    guild_id = str(guild_id or "").strip()
+    if LOCKED_CIRCLE or not guild_id.isdigit() or not auth:
+        return None
+    if guild_id not in [str(g) for g in auth.get("guilds") or []]:
+        return None
+    # Registration is an admin act, same as the setup command:
+    # only a server administrator's first launch registers it.
+    if guild_id not in [str(g) for g in auth.get("admin_guilds")
+                        or []]:
+        return None
+    if resolve_circle(guild_id):
+        return resolve_circle(guild_id)
+    code, guild = discussions_mod._discord_bot_get(f"/guilds/{guild_id}")
+    name = guild.get("name") if code == 200 \
+        and isinstance(guild, dict) else None
+    slug, _created = register_circle(guild_id, name)
+    return slug
+
+def discord_interactions(headers, body):
+    """Returns (code, obj). Ping -> Pong; Entry Point and the pinned
+    launch button -> launch the Activity with no follow-up message
+    in the channel."""
+    pub = os.environ.get("DISCORD_PUBLIC_KEY", "").strip()
+    sig = headers.get("x-signature-ed25519", "")
+    ts = headers.get("x-signature-timestamp", "")
+    if not pub:
+        _interactions_log("503-no-public-key", sig_present=bool(sig))
+        return 503, {"error": "DISCORD_PUBLIC_KEY not configured"}
+    try:
+        ok = ed25519_verify(bytes.fromhex(pub), bytes.fromhex(sig),
+                            ts.encode() + (body or b""))
+    except ValueError:
+        ok = False
+    if not ok:
+        _interactions_log("401-bad-signature", sig_present=bool(sig))
+        return 401, {"error": "invalid request signature"}
+    try:
+        payload = json.loads(body or b"{}")
+    except ValueError:
+        _interactions_log("400-bad-json", sig_present=True)
+        return 400, {"error": "bad json"}
+    _interactions_log("200-ok", payload.get("type"), sig_present=True)
+    if payload.get("type") == 1:  # PING
+        return 200, {"type": 1}
+    data = payload.get("data") or {}
+    if payload.get("type") == 2 \
+            and data.get("name") == SETUP_COMMAND_NAME:
+        # Origin copy of the setup command (production goes
+        # through the Worker, which defers and forwards the raw
+        # signed payload to /setup/interaction).
+        _code, result = setup_interaction(headers, body)
+        if result.get("ok"):
+            text = ("セットアップが完了しました。このチャンネルに"
+                    "説明と起動ボタンを設置しました。")
+        else:
+            text = result.get("detail") or "セットアップに失敗しました。"
+        return 200, {"type": 4, "data": {"content": text,
+                                         "flags": 64}}
+    if payload.get("type") == 2 and data.get("type") == 4:
+        # PRIMARY_ENTRY_POINT: launch only, post nothing.
+        return 200, {"type": 12}
+    # Pinned dashboard button: launch-project-tracker:<guild_id>
+    # DM reminder button: ...:<guild_id>:ticket:<id>:<n>,
+    # ...:<guild_id>:waiting:<n> or ...:<guild_id>:timeline:<n>
+    # (milestone DM where Bnder is not introduced) -- the
+    # destination rides in the
+    # custom_id, never in a browser URL.
+    launch = (payload.get("type") == 3 and re.match(
+        r"^launch-project-tracker(?::(\d+)"
+        r"(?::(waiting|timeline|ticket:\d+)(?::\d+)?)?)?$",
+        data.get("custom_id") or ""))
+    if launch:
+        # Launch button: launch in this channel (a DM reminder
+        # button has no guild_id; its destination is in the
+        # custom_id). The guild identifier baked into the
+        # custom_id must match the guild it was pressed in when
+        # there is one; Discord puts guild_id on the Activity
+        # launch URL and the frontend uses it as the circle, so
+        # each server's button opens its own board.
+        if (launch.group(1) and payload.get("guild_id")
+                and launch.group(1) != str(payload["guild_id"])):
+            return 200, {"type": 4, "data": {
+                "content": "このボタンは別のサーバー用です",
+                "flags": 64}}
+        # Record this exact button's destination for the person
+        # who pressed it (2026-12-29): Discord does not always
+        # hand the custom_id to the Activity, and the DM-time
+        # pending destination cannot tell which of several
+        # buttons (or which old DM) was pressed. The frontend
+        # consumes this on a DM-context launch. The production
+        # endpoint is the Cloudflare Worker, which forwards the
+        # press to /launch-destination/record; this origin copy
+        # does the same when it receives the interaction.
+        if launch.group(1) and launch.group(2):
+            user = payload.get("user") or \
+                (payload.get("member") or {}).get("user") or {}
+            try:
+                reminders_mod.record_pressed_destination(
+                    user.get("id"), launch.group(1), launch.group(2))
+            except Exception:
+                pass
+        return 200, {"type": 12}
+    return 200, {"type": 4, "data": {"content": "project-tracker",
+                                     "flags": 64}}
+
+__all__ = ['SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_ed_add', '_ed_decode_point', '_ed_mul', '_interactions_log', '_setup_find_pinned', 'cors_headers', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'run_setup', 'setup_interaction', 'setup_message_payload']

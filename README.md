@@ -17,8 +17,8 @@ Discordの中で完結する、チーム向けタスク管理ツールです。D
 ## 構成
 
 ```
-frontend/   静的SPA（GitHub Pages等の静的ホスティング、またはbackendが配信）
-backend/    Python標準ライブラリのみのAPIサーバー（SQLite、依存パッケージなし）
+frontend/   静的SPA（config.js がデプロイ固有設定、app.js / i18n.js / board.js / ticket.js / people.js / files.js / main.js を順に読み込む）（GitHub Pages等の静的ホスティング、またはbackendが配信）
+backend/    Python標準ライブラリのみのAPIサーバー（SQLite、依存パッケージなし）。責務別モジュール（core / members / discussions / reminders / dashboard / bnder / tickets / comments / drive / drive_edit / auth / setup）と、ルーティング表を持つ入口 app.py
 deploy/     CGI入口、Cloudflare Worker（Interactions受け口）、運用スクリプト
 tests/      セットアップ・設定移行のモック検証
 ```
@@ -60,7 +60,7 @@ docker run -d -p 8765:8765 -v pt-data:/data --env-file .env project-tracker
 
 ### 3. フロントエンドを配置する
 
-`frontend/` を静的ホスティング（GitHub Pages等）に置きます。APIの場所は `frontend/app.js` の `API_BASE` 既定値を自分のAPIに書き換えるか、読み込み前に `window.PROJECT_TRACKER_API_BASE` を設定してください。Activity内では `/pt` マッピング経由でAPIに届きます。
+`frontend/` を静的ホスティング（GitHub Pages等）に置きます。APIの場所などデプロイ固有の値は `frontend/config.js` にまとめています。自分のAPI・フロントエンドURL・DiscordアプリケーションIDに書き換えてください（コード本体はデプロイ間で共通です）。Activity内では `/pt` マッピング経由でAPIに届きます。
 
 `frontend/privacy.html` と `frontend/terms.html` の運営者名・問い合わせ先は、自分のデプロイ用に書き換えてください。
 

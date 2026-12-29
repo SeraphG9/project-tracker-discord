@@ -2,7 +2,7 @@
 """Generate per-function help GIFs and the PAGE_HELP fragment.
 
 The GIFs are screenshots of the real frontend (frontend/index.html
-+ frontend/app.js) rendered in headless Chrome against sample
++ frontend/*.js) rendered in headless Chrome against sample
 data, with only a mouse cursor moving over the actual controls.
 Nothing is drawn that the real screen does not have: no invented
 chips, banners, option lists or ghost boxes (2026-12-28 user
@@ -17,7 +17,7 @@ GIFs are removed): the GIFs match the display language, sample
 data included (2026-12-28 user instruction), so the English
 help shows the English screen. Also prints the PAGE_HELP JS
 fragment (also /tmp/page-help.js) to paste into
-frontend/app.js. Requires node and a Chrome/Chromium binary
+frontend/*.js. Requires node and a Chrome/Chromium binary
 (CHROME_BIN, or the Playwright cache).
 """
 import datetime
@@ -33,6 +33,8 @@ import tempfile
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+JS_FILES = ["config.js", "app.js", "i18n.js", "board.js",
+            "ticket.js", "people.js", "files.js", "main.js"]
 HELP_DIR = ROOT / "frontend" / "help"
 VIEW_W, VIEW_H = 960, 600
 GIF_W, GIF_H = 720, 450
@@ -819,7 +821,7 @@ def find_chrome():
 
 # English GIFs: the same steps, fixture and stub with every
 # Japanese UI label and sample-data string swapped for its
-# English counterpart (UI labels match frontend/app.js's T.en;
+# English counterpart (UI labels match frontend/*.js's T.en;
 # sample titles/names are translated so the whole screen reads
 # in English). Longest match first, so e.g. 今日へ is replaced
 # before 日. The ja/en help texts in ITEMS are not touched.
@@ -949,7 +951,8 @@ def harness_html(lang):
     return (f"<!DOCTYPE html><html lang=\"{lang}\"><head><meta charset=\"utf-8\">"
             "<title>project-tracker</title>" + style + "</head><body>" + body
             + "<script>" + stub + "</script>"
-            + "<script src=\"app.js\"></script></body></html>")
+            + "".join(f"<script src=\"{n}\"></script>" for n in JS_FILES)
+            + "</body></html>")
 
 
 def js_fragment():
@@ -972,7 +975,8 @@ def main():
     chrome = find_chrome()
     with tempfile.TemporaryDirectory(prefix="help-gifs-") as tmp:
         tmp = pathlib.Path(tmp)
-        shutil.copy(ROOT / "frontend" / "app.js", tmp / "app.js")
+        for _n in JS_FILES:
+            shutil.copy(ROOT / "frontend" / _n, tmp / _n)
         (tmp / "driver.js").write_text(DRIVER_JS)
         for lang in ("ja", "en"):
             (tmp / f"index-{lang}.html").write_text(harness_html(lang))

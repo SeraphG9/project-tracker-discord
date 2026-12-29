@@ -4,6 +4,7 @@ _TMP=tempfile.mkdtemp(prefix="pt-test-")
 os.environ["DATA_DIR"]=os.path.join(_TMP,"data")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__),"..","backend"))
 import app
+import discussions
 
 fails=[]
 def check(name, cond):
@@ -45,7 +46,7 @@ def fake_post(path,payload=None,file=None):
 def fake_req(method,path,payload=None,file=None):
     calls.append((method,path,payload))
     return 204,None
-app._discord_bot_get=fake_get; app._discord_bot_post=fake_post; app._discord_bot_request=fake_req
+discussions._discord_bot_get=fake_get; discussions._discord_bot_post=fake_post; discussions._discord_bot_request=fake_req
 
 base={"id":"9001","type":2,"data":{"name":"project-tracker-setup"},
  "guild_id":"222222222222222222","channel_id":"333333333333333333",
@@ -77,7 +78,7 @@ check("stale ts 401", code==401)
 # auto-register: admin member only
 auth={"uid":"7","guilds":["444444444444444444"],"admin_guilds":[]}
 check("auto-register non-admin refused", app.maybe_auto_register(auth,"444444444444444444") is None)
-app._discord_bot_get=lambda p:(200,{"name":"自動登録サーバー"})
+discussions._discord_bot_get=lambda p:(200,{"name":"自動登録サーバー"})
 auth["admin_guilds"]=["444444444444444444"]
 check("auto-register admin", app.maybe_auto_register(auth,"444444444444444444")=="444444444444444444")
 print("FAILURES:",fails)
