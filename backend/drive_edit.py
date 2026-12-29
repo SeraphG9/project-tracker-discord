@@ -819,6 +819,9 @@ def drive_edit_info(circle, token):
             if base.get("expected_modified"):
                 f["modifiedTime"] = base["expected_modified"]
         return 200, {"kind": "folder", "name": entry["name"],
+                     "frontend_url": os.environ.get(
+                         "FRONTEND_URL",
+                         "https://example.github.io/project-tracker/"),
                      "mime": entry["mime"], "size": total,
                      "folders": folders, "files": files,
                      "exp": entry["exp"],
@@ -828,6 +831,9 @@ def drive_edit_info(circle, token):
     if not ok:
         return 404, {"error": "file not found"}
     return 200, {"kind": "file",
+                 "frontend_url": os.environ.get(
+                     "FRONTEND_URL",
+                     "https://example.github.io/project-tracker/"),
                  "name": data.get("name") or entry["name"],
                  "mime": data.get("mimeType") or entry["mime"],
                  "size": int(data.get("size") or 0),

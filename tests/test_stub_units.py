@@ -108,6 +108,56 @@ check("check-in navigates to original folder",
       "location.href=filesUrl();" in _edit_html
       and "'#files'+path" in _edit_html)
 
+# Return URL: the API-host copy of the edit page (plain browser,
+# folder ZIP route) must go back to the frontend public URL,
+# never a relative index.html on the API domain. The frontend
+# copy (Activity / Pages) stays relative.
+_m = re.search(r"let FRONTEND_URL='';\nfunction filesUrl\(\).*?\n}\n",
+               _edit_html, re.S)
+check("filesUrl present", bool(_m))
+if _m:
+    _js = """
+function run(pathname, search, cfg, frontendUrl){
+  globalThis.location={pathname, search};
+  globalThis.window={PROJECT_TRACKER_CONFIG:cfg};
+  globalThis.params=new URLSearchParams(search);
+  globalThis.CIRCLE='542689951549095957';
+  globalThis.RETURN_PATH=[{id:'f1',name:'2_ストーリー'}];
+  FRONTEND_URL=frontendUrl;
+  return filesUrl();
+}
+""" + _m.group(0) + """
+const apiHost=run('/project-tracker-edit.html','?circle=542689951549095957',
+  {}, 'https://seraphg9.github.io/project-tracker/');
+const apiHostCfg=run('/project-tracker-edit.html','',
+  {frontendUrl:'https://seraphg9.github.io/project-tracker/'}, '');
+const pages=run('/project-tracker/edit.html','?circle=542689951549095957',
+  {frontendUrl:'https://seraphg9.github.io/project-tracker/'},
+  'https://seraphg9.github.io/project-tracker/');
+const activity=run('/project-tracker-edit.html',
+  '?frame_id=1&circle=542689951549095957', {},
+  'https://seraphg9.github.io/project-tracker/');
+console.log(JSON.stringify({apiHost,apiHostCfg,pages,activity}));
+"""
+    _out = subprocess.run(["node", "-e", _js], capture_output=True,
+                          text=True, timeout=10)
+    _got = json.loads(_out.stdout or "{}")
+    check("api-host edit page returns to frontend",
+          _got.get("apiHost", "").startswith(
+              "https://seraphg9.github.io/project-tracker/?circle=")
+          and "#files/" in _got.get("apiHost", ""))
+    check("api-host edit page returns via config frontend",
+          _got.get("apiHostCfg", "").startswith(
+              "https://seraphg9.github.io/project-tracker/?circle="))
+    check("frontend edit page stays relative",
+          _got.get("pages", "").startswith("index.html?circle="))
+    check("activity edit page stays relative",
+          _got.get("activity", "").startswith("index.html?frame_id=1"))
+check("edit-info reports frontend_url",
+      open(os.path.join(os.path.dirname(__file__), "..",
+                        "backend", "drive_edit.py"),
+           encoding="utf-8").read().count('"frontend_url"') >= 2)
+
 # drive rows: whole row activates, inner buttons do not, keys work
 _m = re.search(r"function activateDriveRow.*?\n}\nfunction driveRowKey.*?\n}\n",
                _files_js, re.S)

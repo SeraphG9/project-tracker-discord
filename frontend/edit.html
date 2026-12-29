@@ -114,22 +114,31 @@ if(frag.has('t')){
     sessionStorage.getItem('ptEditReturnPath')||'[]'));}
   catch(e){RETURN_PATH=[];}
 }
+// Frontend public URL reported by edit-info. The copy of this
+// page served from the API host (project-tracker-edit.html,
+// opened in a plain browser for folder ZIP download) has no
+// config.js beside it, so the configured frontendUrl is not
+// readable there; the API reports it instead.
+let FRONTEND_URL='';
 function filesUrl(){
   const q=new URLSearchParams(location.search);
   if(CIRCLE&&!q.get('circle'))q.set('circle',CIRCLE);
   const path=RETURN_PATH.length
     ?'/'+encodeURIComponent(JSON.stringify(RETURN_PATH)):'';
   // A copy of this page served from the API host returns to
-  // the configured frontend; the frontend copy stays relative
-  // so Activity parameters and origin are preserved.
+  // the frontend public URL (never a relative index.html on
+  // the API domain); the frontend copy stays relative so
+  // Activity parameters and origin are preserved.
   const cfg=window.PROJECT_TRACKER_CONFIG||{};
   try{
-    if(cfg.frontendUrl&&cfg.editPageUrl
-        &&new URL(cfg.editPageUrl).origin===location.origin
+    if(!params.has('frame_id')
         &&location.pathname.endsWith('project-tracker-edit.html')){
-      const url=new URL(cfg.frontendUrl);
-      url.search=q.toString();url.hash='files'+path;
-      return url.toString();
+      const base=cfg.frontendUrl||FRONTEND_URL;
+      if(base){
+        const url=new URL(base);
+        url.search=q.toString();url.hash='files'+path;
+        return url.toString();
+      }
     }
   }catch(e){}
   return 'index.html?'+q.toString()+'#files'+path;
@@ -963,6 +972,8 @@ async function init(){
   if(!TOKEN||!CIRCLE){$('intro').textContent=T.expired;return;}
   try{INFO=await api('edit-info');}
   catch(e){$('intro').textContent=T.expired;return;}
+  FRONTEND_URL=INFO.frontend_url||'';
+  $('back').href=filesUrl();
   if(frag.get('ro'))log(T.readonlyFailedWarn.replace('%s',frag.get('ro')),true);
   if(INFO.kind==='folder'){initFolder();return;}
   $('title').textContent=INFO.name;
