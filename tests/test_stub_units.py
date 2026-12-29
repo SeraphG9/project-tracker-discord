@@ -47,5 +47,23 @@ check("release reason", "強制解除" in txt)
 # DM due items empty for fresh circle
 items = reminders._dm_due_items(slug, 0)
 check("dm due empty", isinstance(items, (list, dict)))
+# edit-upload-session route must not NameError on origin
+# (module-split regression: origin lived only in handle()).
+import drive_edit
+drive_edit._edit_session = lambda tok: {"circle": slug, "uid": "u1"}
+app.drive_mod.drive_root_id = lambda c: "root1"
+seen = {}
+def _fake_upload_session(circle, token, fields, origin=""):
+    seen["origin"] = origin
+    return 200, {"upload_url": "https://example.invalid/up",
+                 "upload_id": "x"}
+drive_edit.drive_edit_upload_session = _fake_upload_session
+code, _, obj = app.handle(
+    "POST", "/api/project-tracker/api/files/edit-upload-session",
+    {"circle": ["111111111111111111"]},
+    {"x-edit-token": "t", "origin": "https://example.github.io"},
+    json.dumps({"size": 10}).encode())
+check("edit-upload-session route", code == 200
+      and seen.get("origin") == "https://example.github.io")
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

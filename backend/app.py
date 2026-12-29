@@ -346,6 +346,7 @@ def _route_work(method, path, query, headers, body, cors, auth, circle_of):
     # points at its own shared drive; unset = button disabled.
 
 def _route_files(method, path, query, headers, body, cors, auth, circle_of):
+    origin = headers.get("origin")
     if path.endswith("/settings/drive") and method == "POST":
         c = circle_of()
         if not c:
@@ -742,11 +743,19 @@ def handle(method, path, query, headers, body=b""):
             return None
         return c
 
-    for _pattern, handler in ROUTES:
-        result = handler(method, path, query, headers, body,
-                         cors, auth, circle_of)
-        if result is not None:
-            return result
+    try:
+        for _pattern, handler in ROUTES:
+            result = handler(method, path, query, headers, body,
+                             cors, auth, circle_of)
+            if result is not None:
+                return result
+    except Exception:
+        # Never leak a bare CGI 500 page: the UI can only show
+        # what this JSON says.
+        import traceback
+        traceback.print_exc()
+        return 500, cors, {"error": "server_error",
+                           "detail": "サーバー側でエラーが起きた。もう一度試す。"}
     return 404, cors, {"error": "not found"}
 
 
