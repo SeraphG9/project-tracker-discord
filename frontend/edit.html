@@ -34,6 +34,7 @@ button{min-height:36px;font-weight:600}
 button.secondary{border-color:var(--rule);background:#fffdf8}
 button.secondary:hover{border-color:var(--ink)}
 .drop{background:#fffdf8}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 </style></head>
 <body><main>
@@ -43,6 +44,7 @@ button.secondary:hover{border-color:var(--ink)}
 <p class="meta" id="meta"></p>
 <section class="card">
 <p id="intro"></p>
+<details id="introDetails" hidden><summary id="introMore"></summary><p id="introDetail" class="meta"></p></details>
 <div id="actions"></div>
 <div class="bar" id="bar"><div id="barFill"></div></div>
 <p class="meta" id="progress"></p>
@@ -83,34 +85,34 @@ if(TOKEN)sessionStorage.setItem('ptEditToken',TOKEN);
 if(CIRCLE)sessionStorage.setItem('ptEditCircle',CIRCLE);
 history.replaceState(null,'',location.pathname+location.search);
 const T={
-ja:{back:'← ファイル一覧へ戻る',readonlyFailedWarn:'Drive側を読み取り専用にできなかったファイルが%s件あります。そのファイルはDriveから直接編集できてしまいます。',title:'チェックアウトして編集',expired:'編集セッションの期限が切れているか、終了しています。DiscordのActivityから「チェックアウトして編集」を開き直してください。',
-intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開いてください。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押してください。',
+ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開く。',folderIntroShort:'保存先フォルダを選んで書き出す。',noFsaShort:'ダウンロードして編集し、下へドロップする。',folderNoFsaShort:'ZIPを展開して編集し、下へドロップする。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件ある。Driveから直接編集可。',title:'チェックアウトして編集',expired:'期限切れ。Activityから開き直す。',
+intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開く。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押す。',
 write:'保存先を選んで書き出す',downloading:'Driveから取得しています…',
-written:'書き出しました。アプリで開いて編集し、保存してください。変更を監視しています。',
+written:'書き出しました。アプリで開いて編集し、保存する。変更を監視しています。',
 watching:'変更を監視中（保存するとDriveへ反映されます）',
 syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
-overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。ロックは解除されています。このページは閉じて大丈夫です。',confirmCheckin:'チェックインしますか？最後の保存をDriveへ反映し、Driveの読み取り専用とロックを解除して、端末の一時コピーを削除します。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除してください。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認して下さい。再開する場合はActivityからチェックアウトし直してください。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
-noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映してください（何度でも反映できます）。',
+overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。ロックは解除されています。このページは閉じて大丈夫です。',confirmCheckin:'チェックインする？一時コピーを削除し、ロックを解除する。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
+noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映する（何度でも反映できます）。',
 download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',
-expires:'セッション期限',keepOpen:'編集が終わるまでこのページを開いたままにしてください。閉じてもチェックアウトは残ります（自動反映は止まります）。再開やチェックインはファイル一覧からできます。',
+expires:'セッション期限',keepOpen:'編集が終わるまでこのページを開いたままにする。閉じてもチェックアウトは残ります（自動反映は止まります）。再開やチェックインはファイル一覧からできます。',
 direct:'直接送信',relay:'中継送信',
-folderIntro:'チェックアウト中です（配下も含め、他の人は編集できません）。保存先フォルダを選ぶと、このフォルダの中身を構造ごと書き出します（選んだ場所の中に同名フォルダを作ります）。このページを開いている間、変更・新規ファイル・新規サブフォルダはDriveへ自動で反映されます。削除はDriveへ反映されません。終わったら「完了（チェックイン）」を押してください。',
-folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。フォルダ内のファイルをアプリで編集して保存してください。変更を監視しています。',
+folderIntro:'チェックアウト中です（配下も含め、他の人は編集できません）。保存先フォルダを選ぶと、このフォルダの中身を構造ごと書き出します（選んだ場所の中に同名フォルダを作ります）。このページを開いている間、変更・新規ファイル・新規サブフォルダはDriveへ自動で反映されます。削除はDriveへ反映されません。終わったら「完了（チェックイン）」を押す。',
+folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。フォルダ内のファイルをアプリで編集して保存する。変更を監視しています。',
 folderMeta:'件のファイル',skipped:'書き出し対象外（100MB超またはGoogleドキュメント等）',
 newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フォルダをDriveへ反映しました',
 deletedNote:'端末側で削除されましたが、Driveへは反映しません',
-zipDownload:'ZIPでダウンロード',folderNoFsa:'このブラウザではフォルダの保存先選択と自動監視が使えません。ZIPでダウンロードして展開・編集し、変更したファイルやフォルダを下の欄へドロップして反映してください（何度でも反映できます。削除は反映されません）。',
+zipDownload:'ZIPでダウンロード',folderNoFsa:'このブラウザではフォルダの保存先選択と自動監視が使えません。ZIPでダウンロードして展開・編集し、変更したファイルやフォルダを下の欄へドロップして反映する（何度でも反映できます。削除は反映されません）。',
 folderDrop:'変更したファイル／フォルダをここへドロップ、またはクリックして選択'},
-en:{back:'← Back to Files',readonlyFailedWarn:'%s file(s) could not be made read-only in Drive; those can still be edited directly in Drive.',title:'Check Out and Edit',expired:'This edit session has expired or ended. Open Check Out and Edit again from the Discord Activity.',
+en:{more:'Details',introShort:'Choose a location, write the file, open it in your app.',folderIntroShort:'Choose a destination folder and write the tree out.',noFsaShort:'Download, edit, then drop the file below.',folderNoFsaShort:'Extract the ZIP, edit, then drop files below.',back:'← Back to Files',readonlyFailedWarn:'%s file(s) not read-only in Drive; direct editing is possible.',title:'Check Out and Edit',expired:'Expired. Reopen from the Activity.',
 intro:'Checked out (other people cannot edit it). Choose where to save the file, then open it with the app associated with its extension. While this page stays open, every save is reflected back to Drive automatically. Press Finish (Check In) when done.',
 write:'Choose a Location and Write the File',downloading:'Fetching from Drive…',
 written:'Written. Open it in your app, edit and save; changes are being watched.',
 watching:'Watching for changes (saving reflects back to Drive)',
 syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
-overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in; the lock is released. You can close this page.',confirmCheckin:'Check in? The last save is reflected to Drive, the Drive read-only restriction and the lock are released, and the temporary copy on this device is deleted.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
+overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in; the lock is released. You can close this page.',confirmCheckin:'Check in? The temporary copy is deleted and the lock released.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
 noFsa:'This browser cannot choose a save location or watch the file. Download it, edit, then drop the saved file below to reflect it (as many times as you like).',
 download:'Download',drop:'Drop the edited file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',
@@ -124,6 +126,15 @@ deletedNote:'Deleted on this device; not reflected to Drive',
 zipDownload:'Download as ZIP',folderNoFsa:'This browser cannot choose a folder or watch it. Download the ZIP, extract and edit, then drop changed files or the folder below to reflect them (as many times as you like; deletions are not reflected).',
 folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
 const $=id=>document.getElementById(id);
+// One short action-first line; the rest folds into <details>
+// (In-App Help Unslop Rules).
+function setIntro(short,detail){
+  $('intro').textContent=short;
+  const d=$('introDetails');
+  if(detail){$('introMore').textContent=T.more;
+    $('introDetail').textContent=detail;d.hidden=false;}
+  else d.hidden=true;
+}
 {const back=$('back');back.textContent=T.back;
  const q=new URLSearchParams(location.search);
  if(CIRCLE&&!q.get('circle'))q.set('circle',CIRCLE);
@@ -638,8 +649,8 @@ function initFolder(){
       LANG==='ja'?'ja-JP':'en-GB');
   const hasDir=typeof window.showDirectoryPicker==='function'
     &&!params.has('frame_id');
-  $('intro').textContent=(hasDir?T.folderIntro:T.folderNoFsa)
-    +' '+T.keepOpen;
+  setIntro(hasDir?T.folderIntroShort:T.folderNoFsaShort,
+    (hasDir?T.folderIntro:T.folderNoFsa)+' '+T.keepOpen);
   const actions=$('actions');
   if(hasDir){
     const btn=document.createElement('button');
@@ -702,7 +713,7 @@ async function init(){
       LANG==='ja'?'ja-JP':'en-GB');
   const hasFsa=typeof window.showSaveFilePicker==='function'
     &&!params.has('frame_id');
-  $('intro').textContent=(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen;
+  setIntro(hasFsa?T.introShort:T.noFsaShort,(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen);
   const actions=$('actions');
   if(hasFsa){
     const btn=document.createElement('button');

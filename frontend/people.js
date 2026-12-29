@@ -931,7 +931,7 @@ function openEditTopic(id){
   if(!d) return;
   openModal(`<div class="detail-head"><h2>${t.editTopic}</h2></div>
   <form id="topicEditForm" class="tform" novalidate>
-    <p class="muted">${t.topicEditNote}</p>
+    ${noteHtml(t.topicEditShort,t.topicEditNote)}
     <label><span>${t.topicTitle}${reqMark()}</span><input name="title" required maxlength="100" value="${esc(d.title)}"></label>
     <label><span>${t.description}${reqMark()}</span><textarea name="description" rows="5" maxlength="2000" required>${esc(d.description||'')}</textarea></label>
     ${d.image_url?`<img class="disc-image" src="${esc(d.image_url)}" alt="">`:''}
@@ -1014,16 +1014,16 @@ function pageAdmin(){
   return `<section class="card"><h2>${t.adminScope} ${helpBtn('admin')}</h2><p class="muted">${esc(adminOnlyText())}</p></section>`
     +(mr?section(t.memberRole,
         `<p class="sub">${esc(mr.role_name||mr.role_id||t.memberRoleUnset)}</p>`
-        +`<p class="muted">${t.memberRoleNote}</p>`
+        +noteHtml(t.memberRoleShort,t.memberRoleNote)
         +btn('openMemberRoleSetting()',t.discForumSet)):'')
     +(DATA.role_import?section(t.importRoles,
-        `<p class="muted">${t.importRolesNote}</p>`
+        noteHtml(t.importRolesShort,t.importRolesNote)
         +btn('openRoleImport()',t.importRoles)):'')
     +(DATA.identity_links?section(t.identityLinks,
         `<p class="sub">${links.length?links.length+t.items:t.identityNone}</p>`
         +btn('openIdentityLinks()',t.identityLinks)):'')
     +section(t.logoSetting,
-        `<p class="muted">${t.logoNote}</p>`
+        noteHtml(t.logoShort,t.logoNote)
         +(DATA.logo?`<p><img class="circle-logo" style="height:48px;max-width:240px;object-fit:contain" src="${esc(API_BASE+'/api/logo?circle='+encodeURIComponent(CIRCLE)+'&v='+encodeURIComponent(DATA.logo.updated_at))}" alt=""></p>`
                    :`<p class="sub">${t.adminUnset}</p>`)
         +btn('openLogoSetting()',t.logoSetting))
@@ -1039,7 +1039,7 @@ function pageAdmin(){
         +btn('openBnderSetting()',t.bnderSetting)):'')
     +(DATA.dm_reminder_setting?section(t.dmReminderSetting,
         `<p class="sub">${DATA.dm_reminder_setting.enabled?t.dmOn:t.dmOff}</p>`
-        +`<p class="muted">${bnderOn()?t.dmReminderNote:t.dmReminderNoteNoBnder}</p>`
+        +noteHtml(t.dmReminderShort,bnderOn()?t.dmReminderNote:t.dmReminderNoteNoBnder)
         +btn(`setDmReminders(${DATA.dm_reminder_setting.enabled?'false':'true'})`,
              DATA.dm_reminder_setting.enabled?t.dmTurnOff:t.dmTurnOn)):'');
 }
@@ -1078,7 +1078,7 @@ function openIdentityLinks(message){
     +`</div></div>`).join('');
   openModal(`<div class="detail-head"><h2>${t.identityTitle}</h2></div>
   <form id="identityForm" class="tform" novalidate>
-    <p class="muted">${t.identityNote}</p>
+    ${noteHtml(t.identityShort,t.identityNote)}
     ${rows||`<p class="muted">${t.identityNone}</p>`}
     <label><span>${t.identityMain}${reqMark()}</span><select name="primary_id" required>${mainOpts}</select></label>
     <label><span>${t.identitySub}${reqMark()}</span><select name="alias_id" required>${subOpts}</select></label>
@@ -1124,7 +1124,7 @@ function openDriveSetting(){
   const t=T[LANG], s=DATA.drive_setting||{};
   openModal(`<div class="detail-head"><h2>${t.driveSetting}</h2></div>
   <form id="driveForm" class="tform" novalidate>
-    <p class="muted">${t.driveRootNote}</p>
+    ${noteHtml(t.driveRootShort,t.driveRootNote)}
     ${s.service_account_email?`<p class="muted">${t.driveSaEmail}: ${esc(s.service_account_email)}</p>`
       :`<p class="muted">${t.driveSaMissing}</p>`}
     <label><span>${t.driveRoot}</span><input name="root_id" value="${esc(s.root_id||'')}" placeholder="0AAh… / https://drive.google.com/drive/folders/…"></label>
@@ -1153,7 +1153,7 @@ function openBnderSetting(){
   const t=T[LANG], s=DATA.bnder_setting||{};
   openModal(`<div class="detail-head"><h2>${t.bnderSetting}</h2></div>
   <form id="bnderForm" class="tform" novalidate>
-    <p class="muted">${t.bnderKeyNote}</p>
+    ${noteHtml(t.bnderKeyShort,t.bnderKeyNote)}
     <p class="sub">${t.bnderKey}: ${s.configured?t.bnderConfigured:t.adminUnset}</p>
     <label><span>${t.bnderKey}</span><input name="api_key" type="password" autocomplete="off" placeholder="${esc(t.bnderKeyPlaceholder)}"></label>
     <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
@@ -1175,7 +1175,7 @@ function openLogoSetting(message){
   const t=T[LANG];
   openModal(`<div class="detail-head"><h2>${t.logoSetting}</h2></div>
   <form id="logoForm" class="tform" novalidate>
-    <p class="muted">${t.logoNote}</p>
+    ${noteHtml(t.logoShort,t.logoNote)}
     ${DATA.logo?`<p><img style="height:64px;max-width:320px;object-fit:contain" src="${esc(API_BASE+'/api/logo?circle='+encodeURIComponent(CIRCLE)+'&v='+encodeURIComponent(DATA.logo.updated_at))}" alt=""></p>`:''}
     <label><span>${t.logoChoose}</span><input name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"></label>
     <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
@@ -1213,7 +1213,7 @@ function openMemberRoleSetting(){
   const cur=s.role_id||'';
   openModal(`<div class="detail-head"><h2>${t.memberRole}</h2></div>
   <form id="memberRoleForm" class="tform" novalidate>
-    <p class="muted">${t.memberRoleNote}</p>
+    ${noteHtml(t.memberRoleShort,t.memberRoleNote)}
     <label><span>${t.memberRole}</span><select name="role_id">
       <option value=""${cur?'':' selected'}>${t.memberRoleUnset}</option>
       ${(s.roles||[]).map(r=>`<option value="${esc(r.id)}"${r.id===cur?' selected':''}>${esc(r.name)}</option>`).join('')}
@@ -1248,7 +1248,7 @@ function openRoleImport(){
     </label>`;
   openModal(`<div class="detail-head"><h2>${t.importRolesTitle}</h2></div>
   <form id="roleImportForm" class="tform" novalidate>
-    <p class="muted">${t.importRolesNote}</p>
+    ${noteHtml(t.importRolesShort,t.importRolesNote)}
     ${roles.length?`<label><span>${t.importRolesSearch}</span><input name="q" type="search" oninput="filterRoleImport(this)"></label>
     <div class="tform-actions">
       <button type="button" class="btn-small" onclick="setRoleImportChecks(true)">${t.importRolesAll}</button>

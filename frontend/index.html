@@ -259,6 +259,10 @@ body.tl-dragging-body{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .help-points{margin:0;padding-left:20px;font-size:14.5px;line-height:1.75}
 .help-points li{margin:2px 0}
 .help-intro{font-size:15px;margin:4px 0 6px}
+.help-note{margin:4px 0}
+.help-details{margin:2px 0 8px}
+.help-details summary{cursor:pointer;color:var(--muted);font-size:13px}
+.help-details p{margin:4px 0}
 section.card{scroll-margin-top:76px}h3[id]{scroll-margin-top:76px}.row[id]{scroll-margin-top:76px}
 .rel{font-size:12px;margin-top:3px;color:var(--muted)}
 details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:13.5px}
@@ -736,7 +740,7 @@ dialog#detail::backdrop,dialog#confirmDlg::backdrop,dialog#previewDlg::backdrop{
   // Activity cannot be reloaded, so an unversioned app.js kept
   // serving the previous build. Ask version.json without cache
   // and load exactly that app.js; bump version.json on deploy.
-  var BUILD='202612291930';
+  var BUILD='202612291945';
   window.PROJECT_TRACKER_BUILD=BUILD;
   var done=false;
   function load(v){

@@ -88,6 +88,12 @@ function discordMarkdown(src){
 // frame and never looks different from place to place. Hover or
 // focus shows it; tapping a ? pins it, tapping again hides it.
 const tip=text=>`<button type="button" class="tip" data-tip="${esc(text)}" aria-label="${esc(text)}" onclick="toggleTip(event,this)">?</button>`;
+// Always-visible help is one short action-first sentence; the
+// long explanation (limits, exceptions) folds into <details>
+// (In-App Help Unslop Rules, docs/help-writing-rules.md).
+const noteHtml=(short,detail)=>`<p class="muted help-note">${esc(short)}</p>`
+  +(detail&&detail!==short
+    ?`<details class="help-details"><summary>${esc(T[LANG].more)}</summary><p class="muted">${esc(detail)}</p></details>`:'');
 let TIP_EL=null, TIP_FOR=null, TIP_PINNED=false;
 function showTip(el){
   const text=el&&el.dataset?el.dataset.tip:'';
