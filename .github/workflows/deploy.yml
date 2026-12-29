@@ -1,6 +1,7 @@
 name: Deploy
 
-# Deploys the frontend to GitHub Pages and the backend to a
+# Deploys the frontend by pushing frontend/ to the repository that
+# serves GitHub Pages (PT_FRONTEND_REPO), and the backend to a
 # shared-hosting server (e.g. Mochahost) over SSH/rsync.
 # Only code is synced: the server-side data/ directory, .env and
 # databases are never touched. See README "CI/CD" for the list of
@@ -13,8 +14,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: deploy
@@ -50,13 +49,24 @@ jobs:
   deploy-frontend:
     needs: check-secrets
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      FRONTEND_REPO_TOKEN: ${{ secrets.FRONTEND_REPO_TOKEN }}
+      PT_FRONTEND_REPO: ${{ vars.PT_FRONTEND_REPO }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check frontend deploy token
+        id: token
+        run: |
+          if [ -z "$FRONTEND_REPO_TOKEN" ]; then
+            echo "::notice::FRONTEND_REPO_TOKEN is not set; skipping frontend deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Generate frontend/config.js from Variables
+        if: steps.token.outputs.skip == 'false'
         env:
           PT_API_BASE: ${{ vars.PT_API_BASE }}
           PT_FRONTEND_URL: ${{ vars.PT_FRONTEND_URL }}
@@ -64,7 +74,7 @@ jobs:
           PT_DISCORD_CLIENT_ID: ${{ vars.PT_DISCORD_CLIENT_ID }}
           PT_NO_WAITING_CIRCLES: ${{ vars.PT_NO_WAITING_CIRCLES }}
         run: |
-          python3 - <<'PY'
+          python3 - <<'PYEOF'
           import json, os
           def v(name, default=""):
               return os.environ.get(name) or default
@@ -87,17 +97,27 @@ jobs:
                       + json.dumps(cfg, ensure_ascii=False, indent=2)
                       + ";\n")
           print("config.js generated")
-          PY
+          PYEOF
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: frontend
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Push frontend to the GitHub Pages repository
+        if: steps.token.outputs.skip == 'false'
+        run: |
+          repo="${PT_FRONTEND_REPO:-$GITHUB_REPOSITORY_OWNER/project-tracker}"
+          git clone --depth 1 \
+            "https://x-access-token:${FRONTEND_REPO_TOKEN}@github.com/${repo}.git" \
+            /tmp/frontend-repo
+          rsync -a --delete --exclude '.git/' frontend/ /tmp/frontend-repo/
+          cd /tmp/frontend-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Frontend unchanged; nothing to push."
+          else
+            git commit -m "Deploy frontend from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+            git push
+            echo "Frontend deployed to ${repo}."
+          fi
 
   deploy-backend:
     needs: check-secrets
@@ -132,6 +152,15 @@ jobs:
 
       - name: Sync backend code (data/ and .env are not touched)
         run: |
+          # Expand a leading ~/ in configured paths (quoted remote
+          # commands would not expand it). Absolute paths are
+          # recommended; see README CI/CD.
+          for var in MOCHAHOST_APP_DIR MOCHAHOST_CGI_DIR MOCHAHOST_EDIT_HTML; do
+            case "${!var}" in
+              "~/"*) printf -v "$var" '%s' "/home/$MOCHAHOST_USER/${!var#~/}" ;;
+              "~")   printf -v "$var" '%s' "/home/$MOCHAHOST_USER" ;;
+            esac
+          done
           port="${MOCHAHOST_PORT:-22}"
           ssh_opts="-i ~/.ssh/id_deploy -p $port -o IdentitiesOnly=yes"
           remote="$MOCHAHOST_USER@$MOCHAHOST_HOST"

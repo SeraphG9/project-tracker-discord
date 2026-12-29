@@ -113,7 +113,7 @@ DMリマインドの定期実行には `deploy/dm-reminders.py` をcron等で回
 `.github/workflows/` に2つのワークフローがあります。資格情報はリポジトリに書かず、GitHubのSecrets／Variablesに置きます（Settings → Secrets and variables → Actions）。
 
 - **CI**（`ci.yml`）: push／pull requestで、Python・JSの構文チェックとスタブ単体テスト（`tests/`）を実行します。Secretsは不要です
-- **Deploy**（`deploy.yml`）: `main`／`master` へのpush、または手動実行（workflow_dispatch）で、フロントエンドをGitHub Pagesへ、バックエンドをSSH/rsyncで共有ホスティング（Mochahost等）へ配置します。同期するのはコードだけです。サーバー側の `data/`、`.env`、DBには触れません。必須Secretsが未設定の場合は、不足しているSecret名を表示して失敗します（部分デプロイはしません）
+- **Deploy**（`deploy.yml`）: `main`／`master` へのpush、または手動実行（workflow_dispatch）で、フロントエンド（`frontend/` の内容）をGitHub Pages配信リポジトリへpushし、バックエンドをSSH/rsyncで共有ホスティング（Mochahost等）へ配置します。同期するのはコードだけです。サーバー側の `data/`、`.env`、DBには触れません。バックエンド用必須Secretsが未設定の場合は、不足しているSecret名を表示して失敗します。フロントエンド用Secretが未設定の場合は、フロントエンドだけスキップしてバックエンドは配置します
 
 ### 必須Secrets（Deploy用）
 
@@ -122,15 +122,16 @@ DMリマインドの定期実行には `deploy/dm-reminders.py` をcron等で回
 | `MOCHAHOST_HOST` | SSH接続先ホスト名 |
 | `MOCHAHOST_USER` | SSHユーザー名 |
 | `MOCHAHOST_SSH_KEY` | デプロイ用SSH秘密鍵（対応する公開鍵をサーバー側に登録しておく） |
-| `MOCHAHOST_APP_DIR` | アプリ配置先（ドキュメントルート外。例: `~/project-tracker`。`backend/` と `deploy/` がここへ同期されます） |
-| `MOCHAHOST_CGI_DIR` | CGI入口の配置先（例: `~/public_html/api/project-tracker`） |
+| `MOCHAHOST_APP_DIR` | アプリ配置先（ドキュメントルート外。絶対パス推奨。例: `/home/<user>/project-tracker`。`backend/` と `deploy/` がここへ同期されます） |
+| `MOCHAHOST_CGI_DIR` | CGI入口の配置先（例: `/home/<user>/public_html/api/project-tracker`） |
 
 ### 任意Secrets
 
 | Secret | 内容 |
 |---|---|
 | `MOCHAHOST_PORT` | SSHポート（既定22） |
-| `MOCHAHOST_EDIT_HTML` | 編集セッションページの配置先パス（例: `~/public_html/project-tracker-edit.html`）。設定した場合のみ `frontend/edit.html` を配置します |
+| `MOCHAHOST_EDIT_HTML` | 編集セッションページの配置先パス（例: `/home/<user>/public_html/project-tracker-edit.html`）。設定した場合のみ `frontend/edit.html` を配置します |
+| `FRONTEND_REPO_TOKEN` | GitHub Pages配信リポジトリへの書き込み権限を持つPAT（fine-grained PATで対象リポジトリの Contents: Read and write）。未設定の場合はフロントエンド配置をスキップします |
 | `MOCHAHOST_KNOWN_HOSTS` | サーバーのホスト鍵（`ssh-keyscan` の出力）。未設定の場合は初回接続時に自動取得します（TOFU）。設定を推奨します |
 
 ### Variables（フロントエンド設定用）
@@ -144,8 +145,9 @@ Deploy時に `frontend/config.js` を以下のVariablesから生成します。�
 | `PT_EDIT_PAGE_URL` | 編集セッションページのURL |
 | `PT_DISCORD_CLIENT_ID` | DiscordアプリケーションID |
 | `PT_NO_WAITING_CIRCLES` | 「担当依頼中」を出さないサーバーのguild ID（カンマ区切り） |
+| `PT_FRONTEND_REPO` | GitHub Pages配信リポジトリ（`owner/repo` 形式。未設定の場合は `<このリポジトリのowner>/project-tracker`）。`frontend/` の内容がそのリポジトリのルートへ同期されます |
 
-GitHub Pagesを使う場合は、リポジトリの Settings → Pages で Source を「GitHub Actions」にしてください。
+フロントエンドは、このリポジトリではなくPages配信リポジトリ側でGitHub Pagesを有効化してください（配信リポジトリの Settings → Pages）。
 
 ## セキュリティ上の注意
 
