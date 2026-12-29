@@ -571,12 +571,12 @@ def _drive_tree(circle, folder_id):
                 if len(files) > EDIT_FOLDER_MAX_FILES:
                     raise ValueError(
                         f"ファイルが{EDIT_FOLDER_MAX_FILES}件を超える"
-                        "フォルダは、フォルダごと端末で編集できません。"
+                        "フォルダは、フォルダごとチェックアウトできません。"
                         "下のフォルダを選んでください。")
                 if total > EDIT_FOLDER_MAX_BYTES:
                     raise ValueError(
                         "合計2GBを超えるフォルダは、フォルダごと"
-                        "端末で編集できません。下のフォルダを"
+                        "チェックアウトできません。下のフォルダを"
                         "選んでください。")
             page_token = data.get("nextPageToken") or ""
             if not page_token:

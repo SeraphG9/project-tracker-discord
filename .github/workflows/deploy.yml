@@ -106,7 +106,7 @@ jobs:
           git clone --depth 1 \
             "https://x-access-token:${FRONTEND_REPO_TOKEN}@github.com/${repo}.git" \
             /tmp/frontend-repo
-          rsync -a --delete --exclude '.git/' --exclude 'help/' --exclude 'README.md' frontend/ /tmp/frontend-repo/
+          rsync -a --delete --exclude '.git/' --exclude 'README.md' frontend/ /tmp/frontend-repo/
           cd /tmp/frontend-repo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -150,8 +150,8 @@ ITEMS = [
         {"to": T("削除"), "do": "__dlgScroll('#ticketForm .tform-actions')", "click": True},
         {"to": "document.querySelector('#confirmDlg .confirm-ok')", "click": True},
     ],
-     "コメント・リンク・削除：「リンクをコピー」でそのチケットを直接開くリンクをコピーできます。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクがコピーされます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。",
-     "Comments, Links, Deletion: Copy Link copies a link that opens the ticket directly. Comments are posted at the bottom of the popup; clicking a comment number copies a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM."),
+     "コメント・リンク・削除：「リンクをコピー」でそのチケットを直接開くリンクをコピーできます。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクがコピーされます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。",
+     "Comments, Links, Deletion: Copy Link copies a link that opens the ticket directly. Comments are posted at the bottom of the popup; clicking a comment number copies a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."),
     # ---- waiting ----
     ("waiting-actions", "waiting", "team", "waiting", [
         {"to": T("タスクを引き受ける"), "click": True},
@@ -262,23 +262,25 @@ ITEMS = [
      "Sorting Topics: Resolved / Mark as Dropped sorts an open topic. Revive brings a resolved or dropped topic back to open."),
     # ---- files ----
     ("files-browse", "files", "files", "board", [
-        {"to": T("📁 素材", ".linklike"), "click": True},
+        {"to": T("素材", ".linklike"), "click": True},
         {"to": T("共有ドライブ", ".linklike"), "click": True},
+        {"to": "__rowBtn('資料.pdf','チェックアウトして編集')"},
         {"to": T("資料.pdf", "a")},
     ],
-     "ファイルを見る・端末で編集する：フォルダ名をクリックすると中へ入り、上のパンくずで戻れます。ファイル名をクリックすると保存先を選んで端末へ書き出します。書き出したファイルを拡張子に紐づけられたアプリで開いて保存すると、この画面を開いている間はDriveへ自動で反映されます（20MBまで）。保存先を選べない環境ではダウンロードになります。実行系のファイルは開かずダウンロードだけです。",
-     "Browsing and Editing Files: click a folder name to go inside; the breadcrumb above takes you back. Clicking a file name lets you choose where to save it on your device; open it with the app associated with its extension and save, and the change reflects back to Drive automatically while this page stays open (up to 20MB). Where choosing a save location is unavailable, the file downloads instead. Executable files only download."),
+     "ファイルを見る・チェックアウトして編集する：行をクリックすると、フォルダは開き、ファイルはプレビューが出ます。上のパンくずで戻れます。画像・PDF・テキスト・音声・動画、Word・Excel・PowerPoint、Googleドキュメント等はこの画面の中でプレビューできます（100MBまで。Office系はまず簡易表示で開き、DriveでPDFに変換でき次第、実際のレイアウト表示に切り替わり、テキスト系はその場で編集してDriveへ保存できます）。「チェックアウトして編集」（フォルダは「フォルダごとチェックアウト」）を押すと、同じ画面で編集ページへ移ります。保存先を選んで書き出し、拡張子に紐づけられたアプリで開いて保存すると、ページを開いている間はDriveへ自動で反映されます。保存先を選べない画面（Discord Activity等）では、ダウンロードしたファイルを一度ドロップすると監視が始まり、以後は保存のたびに自動で反映されます。フォルダごとチェックアウトでは中身を構造ごと書き出し、変更・新規ファイル・新規サブフォルダを反映します（削除は反映されません。1000件・合計2GBまで、100MB超のファイルとGoogleドキュメント等は書き出し対象外です）。終わったら「完了（チェックイン）」を押し、確認ダイアログで完了すると元のフォルダへ戻ります（一時コピーは削除されます）。「キャンセル（編集をやめる）」では未反映の変更を送らず、同じく元のフォルダへ戻ります。ページを閉じてしまった場合は、ファイル一覧の「編集を再開」から続きを開くか、「チェックイン」で解除できます。チェックアウト中は他の人は編集・置き換えできず（プレビューとダウンロードはできます）、名前変更・移動・ゴミ箱への移動は本人も含めできません。Drive側でも対象ファイル（フォルダの場合は配下の全ファイル）が読み取り専用になるため、Google DriveやDrive for Desktopから直接編集することもできません（チェックイン・キャンセル・強制解除・7日の自動解除で読み取り専用も解けます。ただし編集権限を持つ人はDrive側で読み取り専用を外すことができ、ゴミ箱への移動は読み取り専用でも止められません。Drive側で読み取り専用が外されていた場合や、対象（フォルダの場合は配下のファイル）がDrive側でゴミ箱へ移動された場合は、管理者の強制解除と同じ扱いになります（フォルダの場合は配下の1件でも該当したら全体を解除。ロックが解け、監視は終了しますが端末のファイルは残ります）。本人の反映保存で一時的に解除している間は、この判定の対象になりません）。ロックは7日で自動解除され、管理者はいつでも強制解除できます。本人がチェックインせずに解除された場合（管理者の強制解除、Drive側で読み取り専用が外された、Drive側でゴミ箱へ移動された、7日の自動解除）は、理由と対象・時刻を本人へDMで知らせ、編集ページにも理由が表示されます（この通知はDMリマインドの設定に関わらず送ります）。端末のファイルはそのまま残ります。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。実行系のファイルは開かずダウンロードだけです。",
+     "Browsing and Checking Out Files: click a row to open a folder or preview a file; the breadcrumb above takes you back. Images, PDFs, text, audio, video, Word, Excel, PowerPoint and Google documents preview inside this page (up to 100MB; Office files open in a simplified view first and switch to the real layout once Drive has converted them to PDF, and text files can be edited there and saved back to Drive). Check Out and Edit (Check Out Folder for a folder) moves to the edit page in the same screen. Choose where to save the file there, open it with the app associated with its extension and save, and the change reflects back to Drive automatically while that page stays open. Where choosing a save location is unavailable (such as the Discord Activity), drop the downloaded file once to start watching it; after that, every save reflects automatically. Checking out a folder writes the whole tree out together and reflects changes, new files and new subfolders (deletions are not reflected; up to 1000 files / 2GB total, files over 100MB and Google documents are not written out). Finish with Finish (Check In) and confirm in the dialog to return to the original folder (the temporary copy is deleted). Cancel (Stop Editing) returns to the original folder the same way, without sending unreflected changes. If you closed that page, resume from the file list or check in there. While checked out, other people cannot edit or replace it (preview and download still work), and rename/move/trash are blocked for everyone. The file (for a folder, every file under it) is also made read-only in Drive itself, so it cannot be edited directly in Google Drive or Drive for Desktop either (check-in, cancel, force-release and the 7-day auto-release lift the read-only restriction too; note that anyone with editor rights can remove the read-only restriction in Drive, and trashing is not blocked by it. If the restriction is found removed in Drive, or the target (for a folder, a file under it) is found moved to Drive's trash, it is treated exactly like an admin force-release -- for a folder, even one file under it affected releases the whole lock; watching stops and the file on that device stays. The temporary lift during the owner's own reflected saves does not trigger this). Locks auto-release after 7 days, and an admin can force-release at any time. Whenever a checkout ends without the owner checking in (admin force-release, the read-only restriction removed in Drive, the target moved to Drive's trash, or the 7-day auto-release), the owner is told the reason, target and time by DM and on the edit page (this notice is sent regardless of the DM reminder setting); the file on that device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. Executable files only download."),
     ("files-organize", "files", "files", "board", [
         {"to": T("新規フォルダ")},
         {"to": T("アップロード", "label")},
+        {"to": T("フォルダごとアップロード", "label")},
         {"to": "__rowBtn('資料.pdf','名前を変更')"},
         {"to": "__rowBtn('資料.pdf','移動')"},
         {"to": "__rowBtn('資料.pdf','置き換え')"},
         {"to": "__rowBtn('資料.pdf','ゴミ箱へ移動')"},
         {"to": T("再読み込み")},
     ],
-     "ファイルの整理：「新規フォルダ」でフォルダを作り、「アップロード」でファイルを追加できます（1ファイル20MBまで、複数可）。各ファイルの「名前を変更」「移動」「置き換え」「ゴミ箱へ移動」で整理できます。削除はGoogle Driveと同じくゴミ箱への移動で、完全削除はしません。「再読み込み」で一覧を最新にできます。",
-     "Organizing Files: New Folder creates a folder and Upload adds files (up to 20MB each, several at once). Each file's Rename / Move / Replace / Move to Trash organizes it; delete moves to trash as in Google Drive, never permanently. Reload refreshes the list."),
+     "ファイルの整理：「新規フォルダ」でフォルダを作り、「アップロード」で複数ファイルを、「フォルダごとアップロード」でフォルダ構造ごと追加できます（同名フォルダがあればその中へ合流し、空フォルダも作ります。端末からDriveへ直接送るので大きいファイルも可）。ファイル／フォルダをこの画面へドラッグ＆ドロップしても、いま開いているフォルダへ追加できます。複数ファイルは同時に4件まで並列で送ります。進捗パネルには全体（何件中何件・合計容量・速度・残り時間）と各ファイルの進捗が出て、失敗したファイルは理由付きで残り、他は続行します。各ファイルの「名前を変更」「移動」「置き換え」「ゴミ箱へ移動」で整理できます。削除はGoogle Driveと同じくゴミ箱への移動で、完全削除はしません。「再読み込み」で一覧を最新にできます。",
+     "Organizing Files: New Folder creates a folder and Upload adds several files at once and Upload Folder adds a whole folder tree (merging into a same-name folder where one exists, empty folders included; sent straight from your device to Drive, so large files work too). Dragging files or folders onto this page also adds them to the folder you have open. Several files send in parallel, up to four at a time. The progress panel shows the overall count, total size, speed and time left plus each file; a failed file stays listed with its reason while the rest continue. Each file's Rename / Move / Replace / Move to Trash organizes it; delete moves to trash as in Google Drive, never permanently. Reload refreshes the list."),
     # ---- admin ----
     ("admin-members", "admin", "admin", "board", [
         {"to": "__adminBtn('メンバーとして数えるロール','設定')", "click": True},
@@ -299,8 +301,8 @@ ITEMS = [
         {"do": "closeDetail(true); window.scrollTo(0,document.body.scrollHeight)"},
         {"to": "__adminBtn('DMリマインド','無効にする')"},
     ],
-     "サーバーまわりの設定：「共有ドライブ設定」で、そのサーバー専用の共有ドライブとナレッジベースURLを設定できます（空にすると未設定に戻り、ボタンがDisabledになります）。「拾うフォーラム」で、チームで相談に拾うフォーラムを変更できます。「ロゴ」で、ヘッダーのサークル名の横に出るロゴ画像を設定・変更できます。「DMリマインド」で、Activityを直接起動するボタン付きDMの有効・無効を切り替えられます。Bnder連携時はTask Managerでまかなえない分（担当依頼中・副担当の期限・Bnder未連携チケットの主担当の期限）だけ、Bnder未導入時は担当割当・コメント・期限・マイルストーンも含めてProject Trackerが送ります。進捗確認botとは棲み分けてあり、同じ件で重ねて催促しません。",
-     "Server Settings: Shared Drive Settings sets this server's shared drive and knowledge-base URL (empty means unset, and the buttons stay disabled). Forum to Pull From changes which forum Team Discussion topics come from. Logo sets the image shown in the header next to the circle name. DM Reminders turns on or off the DMs with a button that launches the Activity straight to the item: only what Task Manager cannot cover where Bnder is introduced (assignment-pending, sub assignees' deadlines, the main assignee of a ticket not yet in Bnder), and assignments, comments, deadlines and milestones as well where it is not. It is divided from the progress-check bot so the same item is never nagged about twice."),
+     "サーバーまわりの設定：「共有ドライブ設定」で、そのサーバー専用の共有ドライブとナレッジベースURLを設定できます（空にすると未設定に戻り、ボタンがDisabledになります）。「拾うフォーラム」で、チームで相談に拾うフォーラムを変更できます。「ロゴ」で、ヘッダーのサークル名の横に出るロゴ画像を設定・変更できます。「Bnder設定」で、このサーバーのBnder APIキーを設定できます（空にすると未設定に戻ります）。「DMリマインド」で、Activityを直接起動するボタン付きDMの有効・無効を切り替えられます。Bnder連携時はTask Managerでまかなえない分（担当依頼中・副担当の期限・Bnder未連携チケットの主担当の期限）だけ、Bnder未導入時は担当割当・コメント・期限・マイルストーンも含めてProject Trackerが送ります。進捗確認botとは棲み分けてあり、同じ件で重ねて催促しません。",
+     "Server Settings: Shared Drive Settings sets this server's shared drive and knowledge-base URL (empty means unset, and the buttons stay disabled). Forum to Pull From changes which forum Team Discussion topics come from. Logo sets the image shown in the header next to the circle name. Bnder Settings sets this server's Bnder API key (empty means unset). DM Reminders turns on or off the DMs with a button that launches the Activity straight to the item: only what Task Manager cannot cover where Bnder is introduced (assignment-pending, sub assignees' deadlines, the main assignee of a ticket not yet in Bnder), and assignments, comments, deadlines and milestones as well where it is not. It is divided from the progress-check bot so the same item is never nagged about twice."),
 ]
 
 def fixture():
@@ -867,11 +869,14 @@ EN_TEXT = {
     "解決": "Resolved",
     "見送った案": "Dropped Idea",
     "復活させる": "Revive",
-    "📁 素材": "📁 Materials",
+    "素材": "Materials",
     "共有ドライブ設定": "Shared Drive Settings",
     "共有ドライブ": "Shared Drive",
     "資料.pdf": "Materials.pdf",
     "新規フォルダ": "New Folder",
+    "チェックアウトして編集": "Check Out and Edit",
+    "フォルダごとチェックアウト": "Check Out Folder",
+    "フォルダごとアップロード": "Upload Folder",
     "アップロード": "Upload",
     "名前を変更": "Rename",
     "ゴミ箱へ移動": "Move to Trash",
