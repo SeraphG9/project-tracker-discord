@@ -88,7 +88,6 @@ function pageFiles(){
   const folderResume=!!folderLock&&folderLock.mine
     &&folderLock.via==='self';
   return `<section class="card"><h2>${t.filesTitle} ${helpBtn('files')}</h2>
-    ${localFilesPanel()}
     <p>${crumbs}</p>
     ${folderLock?`<p class="meta">🔒 ${esc(folderLock.mine?t.checkedOutMine:t.checkedOutBy.replace('%s',folderLock.owner_name||''))}${folderLock.readonly?' ・ '+esc(t.driveReadonly):''}</p>`:''}
     <p><button type="button" class="btn-small" onclick="createDriveFolder()"${folderLockedOther?' disabled':''}>${t.newFolder}</button>
@@ -126,107 +125,6 @@ const isExecutableFile=(name,mime)=>{
   return EXECUTABLE_EXTS.has(ext)
     ||/x-msdownload|x-msi|x-executable|x-sh|shellscript|x-bat|msdos|java-archive|android.package-archive|x-apple-diskimage/.test(mime||'');
 };
-let LOCAL_FILES=[];
-const localSession=id=>LOCAL_FILES.find(x=>x.fileId===id);
-function localFilesPanel(){
-  const t=T[LANG];
-  if(!LOCAL_FILES.length) return '';
-  const status=x=>x.state==='conflict'?t.localConflict
-    :x.state==='syncing'?t.localSyncing
-    :x.state==='synced'?t.localSynced
-    :x.state==='error'?t.localError+(x.error?': '+x.error:'')
-    :t.localWatching;
-  return `<div class="local-files"><h3>${t.localFiles}</h3>`
-    +LOCAL_FILES.map(x=>`<div class="row"><div><div class="t">${esc(x.name)}</div>`
-      +`<div class="meta">${esc(status(x))}</div></div><div class="right">`
-      +(x.state==='conflict'
-        ?`<button type="button" class="btn-small" onclick="syncLocalFile('${esc(x.fileId)}',true)">${t.localOverwrite}</button>`
-        :`<button type="button" class="btn-small" onclick="syncLocalFile('${esc(x.fileId)}',false)">${t.localSyncNow}</button>`)
-      +`<button type="button" class="btn-small" onclick="stopLocalFile('${esc(x.fileId)}')">${t.localStop}</button>`
-      +'</div></div>').join('')
-    +'</div>';
-}
-async function stopLocalFile(id){
-  const t=T[LANG], x=localSession(id);
-  if(!x) return;
-  // Check-in: reflect the last save first; if that fails the
-  // lock stays, so the only copy is never deleted unreflected.
-  await syncLocalFile(id,false);
-  if(x.state==='conflict'||x.state==='error'){
-    await showMessage(t.failed+': '+(x.error||t.localConflict));
-    return;
-  }
-  try{
-    await fetch(API_BASE+'/api/files/edit-end?circle='
-      +encodeURIComponent(CIRCLE),{method:'POST',
-      headers:{'Content-Type':'application/json',
-        'X-Edit-Token':x.editToken||''},body:'{}'});
-  }catch(e){}
-  LOCAL_FILES=LOCAL_FILES.filter(y=>y.fileId!==id);
-  let deleted=false;
-  try{
-    if(x.handle&&typeof x.handle.remove==='function'){
-      await x.handle.remove(); deleted=true;
-    }
-  }catch(e){}
-  FILES_DATA=null;
-  if(SCOPE==='files') await loadFiles();
-  await showMessage(t.checkedIn
-    +(deleted?'':' '+t.localDeleteManual));
-}
-async function syncLocalFile(id,force){
-  const x=localSession(id);
-  if(!x||x.state==='syncing') return;
-  x.state='syncing'; x.error='';
-  if(SCOPE==='files') render();
-  try{
-    const file=await x.handle.getFile();
-    const data=await uploadWithFallback(file,
-      {mode:'replace',file_id:x.fileId,
-       mime_type:x.mime||file.type||'application/octet-stream',
-       expected_version:x.driveVersion||'',
-       expected_modified_time:x.driveModified||'',
-       force:!!force});
-    x.driveVersion=String(data.version||x.driveVersion||'');
-    x.driveModified=data.modifiedTime||x.driveModified;
-    const after=await x.handle.getFile();
-    x.localModified=after.lastModified; x.localSize=after.size;
-    x.pendingModified=null; x.pendingSize=null;
-    x.state='synced';
-    FILES_DATA=null;
-    if(SCOPE==='files') await loadFiles();
-  }catch(e){
-    // apiPost throws the backend detail; a version conflict is
-    // the one case the user must decide on (overwrite or not).
-    x.state=(e.status===409||e.code==='drive file changed')
-      ?'conflict':'error';
-    x.error=e.message||String(e);
-  }
-  if(SCOPE==='files') render();
-}
-// Poll the written files: a save in the associated app changes
-// size/mtime. Wait for one stable reading first (apps write in
-// pieces), then reflect. Runs while the app page stays open.
-setInterval(async()=>{
-  for(const x of [...LOCAL_FILES]){
-    if(x.state==='syncing'||x.state==='conflict') continue;
-    let file;
-    try{file=await x.handle.getFile();}catch(e){continue;}
-    if(file.lastModified===x.localModified&&file.size===x.localSize){
-      x.pendingModified=null; x.pendingSize=null; continue;
-    }
-    if(x.pendingModified===file.lastModified
-        &&x.pendingSize===file.size){
-      x.pendingModified=null; x.pendingSize=null;
-      syncLocalFile(x.fileId,false);
-    }else{
-      x.pendingModified=file.lastModified; x.pendingSize=file.size;
-      if(x.state==='synced'){x.state='watching';
-        if(SCOPE==='files') render();}
-    }
-  }
-},3000);
-
 // In-app preview (2026-12-29): inside the Discord Activity,
 // opening a file used to kick the device browser into a
 // download (showSaveFilePicker is refused in the Activity
@@ -677,13 +575,15 @@ function openDriveFile(event,link,forceEdit){
   const mime=link.dataset.mime||'', size=Number(link.dataset.size||0);
   (async()=>{
     try{
-      // Inside the Activity the save picker is refused, so
-      // "Edit on Device" opens an edit-session page in the
-      // device browser instead (2026-12-29): a one-file,
-      // 12-hour token in the URL fragment; that page writes
-      // the file to a chosen location, watches it, and
-      // reflects every save back to Drive. No manual Replace.
-      if(IN_DISCORD&&!isExecutableFile(name,mime)
+      // Checkout always goes to the edit-session page in the
+      // device browser (2026-12-29 user instruction), whether
+      // opened from the Activity or a plain browser: writing
+      // out, watching saves and check-in all happen there.
+      // Writing out inside this page repeated "Failed to fetch"
+      // rows in the upload panel over the dialog, and the edit
+      // page is the clearer place for it. Executables and
+      // Google-native files only download, as before.
+      if(!isExecutableFile(name,mime)
           &&!mime.startsWith('application/vnd.google-apps.')
           &&size<=100*1024*1024){
         const data=await apiPost('/api/files/edit-link',{file_id:id});
@@ -693,75 +593,10 @@ function openDriveFile(event,link,forceEdit){
             .replace('%s',data.readonly_failed):''));
         return;
       }
-      const localEdit=!isExecutableFile(name,mime)
-        &&!mime.startsWith('application/vnd.google-apps.')
-        &&size<=100*1024*1024
-        &&typeof window.showSaveFilePicker==='function';
-      if(!localEdit){
-        if(size>100*1024*1024&&!isExecutableFile(name,mime)
-            &&!mime.startsWith('application/vnd.google-apps.'))
-          await showMessage(t.localTooLarge);
-        await downloadDriveFile(id);
-        return;
-      }
-      // Checkout first (2026-12-29): the lock is what stops
-      // other members editing the same file meanwhile. The
-      // edit token is kept for check-in (edit-end).
-      const checkout=await apiPost('/api/files/edit-link',
-        {file_id:id});
-      const releaseCheckout=async()=>{
-        try{
-          await fetch(API_BASE+'/api/files/edit-end?circle='
-            +encodeURIComponent(CIRCLE),{method:'POST',
-            headers:{'Content-Type':'application/json',
-              'X-Edit-Token':checkout.token||''},body:'{}'});
-        }catch(e){}
-      };
-      // Fetch first, then ask where to save: picking a location
-      // first could truncate an existing file if the fetch then
-      // failed. If the picker is refused (Activity iframe policy
-      // or expired user activation), fall back to a download.
-      const res=await fetch(API_BASE+'/api/files/open?circle='
-        +encodeURIComponent(CIRCLE)+'&file_id='
-        +encodeURIComponent(id)+'&download=1',
-        {credentials:'include'});
-      if(!res.ok){
-        const data=await res.json().catch(()=>({}));
-        await releaseCheckout();
-        throw new Error(data.detail||data.error||res.status);
-      }
-      const blob=await res.blob();
-      let handle;
-      try{
-        const ext=name.includes('.')
-          ?'.'+name.split('.').pop().toLowerCase():'';
-        handle=await window.showSaveFilePicker({
-          suggestedName:name,
-          ...(mime&&ext?{types:[{description:name,
-            accept:{[mime]:[ext]}}]}:{})});
-      }catch(e){
-        // Cancelled or picker refused: no checkout editing
-        // happens, so release the lock again.
-        await releaseCheckout();
-        if(e&&e.name==='AbortError') return;  // user cancelled
-        await downloadDriveFile(id);
-        return;
-      }
-      const writable=await handle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      const written=await handle.getFile();
-      const session={fileId:id,name,mime,handle,
-        editToken:checkout.token||'',
-        driveModified:link.dataset.modified||'',
-        driveVersion:link.dataset.version||'',
-        localModified:written.lastModified,localSize:written.size,
-        pendingModified:null,pendingSize:null,state:'watching',
-        error:''};
-      LOCAL_FILES=LOCAL_FILES.filter(x=>x.fileId!==id);
-      LOCAL_FILES.push(session);
-      render();
-      await showMessage(t.localSaved);
+      if(size>100*1024*1024&&!isExecutableFile(name,mime)
+          &&!mime.startsWith('application/vnd.google-apps.'))
+        await showMessage(t.localTooLarge);
+      await downloadDriveFile(id);
     }catch(e){await showMessage(t.failed+': '+e.message);}
   })();
   return false;
@@ -891,7 +726,7 @@ function uploadPanel(){
   if(el) return el;
   el=document.createElement('div'); el.id='uploadPanel';
   el.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);'
-    +'z-index:2147483000;width:min(560px,94vw);background:#1e1f22;color:#f2f3f5;'
+    +'z-index:900;width:min(560px,94vw);max-height:45vh;overflow:auto;background:#1e1f22;color:#f2f3f5;'
     +'border:1px solid #5865f2;border-radius:10px;padding:12px 14px;'
     +'box-shadow:0 8px 28px rgba(0,0,0,.5);font-size:14px;line-height:1.5';
   document.body.appendChild(el);

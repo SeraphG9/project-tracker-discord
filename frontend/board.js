@@ -1004,6 +1004,8 @@ document.addEventListener('change',ev=>{
 // ticket popup). Resolves true only when the OK button is used;
 // Esc, the backdrop and the cancel button all resolve false.
 function showConfirm(message,okLabel,danger){
+  const _panel=document.getElementById('uploadPanel');
+  if(_panel)_panel.style.visibility='hidden';
   return new Promise(resolve=>{
     const d=$('#confirmDlg'), t=T[LANG];
     d.innerHTML=`<p class="confirm-msg">${esc(message)}</p>
@@ -1013,6 +1015,7 @@ function showConfirm(message,okLabel,danger){
       </div>`;
     let done=false;
     const finish=v=>{if(done)return;done=true;if(d.open)d.close();
+      if(_panel)_panel.style.visibility='';
       if(!$('#detail').open)document.documentElement.classList.remove('modal-open');
       resolve(v);};
     d.querySelector('.confirm-cancel').onclick=()=>finish(false);
