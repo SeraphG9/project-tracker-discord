@@ -238,11 +238,11 @@ async function dropOn(ev,targetId){
   ev.preventDefault();ev.currentTarget.classList.remove('drop-target');
   const id=DRAG_ID||Number(ev.dataTransfer.getData('text/plain'));DRAG_ID=null;
   if(!id||id===targetId)return;
-  if(!canEdit()){alert(T[LANG].loginToEdit);return;}
-  if(isDescendant(targetId,id)){alert(T[LANG].cycle);return;}
+  if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
+  if(isDescendant(targetId,id)){showMessage(T[LANG].cycle);return;}
   try{await apiPost('/api/tickets/'+id+'/update',{parent_id:targetId});
     await reloadData();}
-  catch(e){alert(T[LANG].failed+': '+e.message);}
+  catch(e){showMessage(T[LANG].failed+': '+e.message);}
 }
 // Board columns are statuses (未着手 / 進行中 / 完了), nothing
 // else: overdue and no-due-date are a different axis (dates), so
@@ -252,10 +252,10 @@ async function dropOn(ev,targetId){
 // Dropping on a card still makes it that card's child (dropOn
 // stops propagation, so the column never sees that drop).
 async function setTicketStatus(id,status){
-  if(!canEdit()){alert(T[LANG].loginToEdit);return;}
+  if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
   try{await apiPost('/api/tickets/'+id+'/update',{status});
     await reloadData();}
-  catch(e){alert(T[LANG].failed+': '+e.message);}
+  catch(e){showMessage(T[LANG].failed+': '+e.message);}
 }
 async function dropOnColumn(ev,key){
   ev.preventDefault();ev.currentTarget.classList.remove('drop-target');
@@ -535,19 +535,19 @@ function pageWaiting(){
   </section>`;
 }
 async function completeWaiting(id){
-  if(!canEdit()){alert(T[LANG].loginToEdit);return;}
+  if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
   try{await apiPost('/api/waiting/'+id+'/complete',{});await reloadData();}
-  catch(e){alert(T[LANG].failed+': '+e.message);}
+  catch(e){showMessage(T[LANG].failed+': '+e.message);}
 }
 // Manual DM reminder for one assignment-pending item: Bnder has
 // no ticket for it, so Task Manager cannot remind about it. The
 // server enforces the per-server switch and a 1-day guard.
 async function remindWaiting(id){
   const t=T[LANG];
-  if(!canEdit()){alert(t.loginToEdit);return;}
+  if(!canEdit()){showMessage(t.loginToEdit);return;}
   try{
     await apiPost('/api/waiting/'+id+'/remind',{});
-    alert(t.remindedDm);
+    showMessage(t.remindedDm);
     await reloadData();
   }catch(e){await showMessage(t.failed+': '+e.message);}
 }
@@ -788,7 +788,7 @@ function tlBarDown(ev,id){
     if(next.s!==null) t.start_date=payload.start_date;
     t.end_date=payload.end_date;
     try{await apiPost('/api/tickets/'+id+'/update',payload);}
-    catch(err){alert(T[LANG].failed+': '+err.message);}
+    catch(err){showMessage(T[LANG].failed+': '+err.message);}
     await reloadData();
   });
 }
@@ -820,7 +820,7 @@ function tlMsDown(ev,id){
     m.date=dstr(next);
     try{await apiPost('/api/milestones/'+id,
       {name:m.name,date:m.date,project_id:m.project_id});}
-    catch(err){alert(T[LANG].failed+': '+err.message);}
+    catch(err){showMessage(T[LANG].failed+': '+err.message);}
     await reloadData();
   });
 }
@@ -1038,7 +1038,7 @@ function showConfirm(message,okLabel,danger){
   });
 }
 // In-app input/select popup, same dialog as showConfirm.
-// window.prompt()/alert() are silently disabled inside the
+// window.prompt()/showMessage() are silently disabled inside the
 // Discord Activity iframe (no allow-modals), so file rename /
 // move / new-folder appeared to do nothing there
 // (2026-12-29 user report). Never use prompt/alert for these.
@@ -1112,7 +1112,7 @@ async function confirmDiscard(){
 // position becomes the new milestone's initial date.
 function milestoneLineClick(ev,projectId,min,max){
   if(TL_SUPPRESS){TL_SUPPRESS=false;return;}
-  if(!canEdit()){alert(T[LANG].loginToEdit);return;}
+  if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
   const rect=ev.currentTarget.getBoundingClientRect();
   const f=Math.min(1,Math.max(0,(ev.clientX-rect.left)/rect.width));
   const d=new Date(new Date(min).getTime()+f*(new Date(max)-new Date(min)));
@@ -1136,7 +1136,7 @@ function openMilestoneEditor(id,projectId,date,ev){
   const t=T[LANG];
   const m=id?(DATA.milestones||[]).find(x=>x.id===id):null;
   if(id&&!m) return;
-  if(!canEdit()){alert(t.loginToEdit);return;}
+  if(!canEdit()){showMessage(t.loginToEdit);return;}
   closeMilestoneChip(); hideTip();
   const chip=document.createElement('div');
   chip.className='ms-edit-chip';

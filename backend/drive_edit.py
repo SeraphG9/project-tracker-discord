@@ -851,6 +851,31 @@ def drive_edit_download(circle, token, fields=None):
         return drive_open(circle, file_id, download=True)
     return drive_open(circle, entry["file_id"], download=True)
 
+def drive_edit_download_link(circle, token):
+    """Signed download URL for the edit page inside the Discord
+    Activity: the sandboxed Activity iframe silently drops
+    blob-anchor downloads (no allow-downloads), so the file
+    must be handed to the device browser through the SDK's
+    openExternalLink, like drive_open_link does for the file
+    list. The edit token itself never goes in the URL; this
+    5-minute signature is bound to the session's one file."""
+    entry, err = _edit_session_or_401(circle, token)
+    if err:
+        return err
+    if entry.get("kind") == "folder":
+        return 400, {"error": "folder",
+                     "detail": "フォルダはZIPでダウンロードします。"}
+    file_id = entry["file_id"]
+    signed = auth_mod.sign_payload(
+        {"kind": "file-open", "circle": circle,
+         "file_id": file_id, "uid": str(entry.get("uid") or ""),
+         "exp": int(time.time()) + 300})
+    base = auth_mod.redirect_uri().rsplit("/auth/callback", 1)[0]
+    url = (base + "/api/files/open?circle="
+           + quote(CIRCLE_IDS[circle]) + "&file_id=" + quote(file_id)
+           + "&download=1&token=" + quote(signed))
+    return 200, {"url": url}
+
 def drive_edit_upload_session(circle, token, fields, origin=""):
     entry, err = _edit_session_or_401(circle, token)
     if err:
@@ -1057,4 +1082,4 @@ def drive_lock_release(circle, fields, actor=None,
 # Session = HMAC-signed cookie (stdlib only, no server-side store), so it
 # works under CGI where each request is a fresh process.
 
-__all__ = ['DRIVE_EXPORTS', 'DRIVE_OPEN_MAX', 'DRIVE_PREVIEW_EXPORTS', 'EDIT_FOLDER_MAX_BYTES', 'EDIT_FOLDER_MAX_FILES', 'EDIT_SESSION_TTL', 'EXECUTABLE_EXTS', 'EXECUTABLE_MIMES', 'OFFICE_CONVERT_EXTS', 'OFFICE_CONVERT_MAX', 'OFFICE_CONVERT_MIMES', 'PREVIEW_CACHE_MAX_AGE', 'PREVIEW_CACHE_MAX_BYTES', '_drive_download', '_drive_open_token_ok', '_drive_tree', '_edit_rel_segments', '_edit_session', '_edit_session_or_401', '_edit_sessions_locked', '_edit_token_key', '_ensure_session_lock', '_is_executable', '_office_convert_target', '_office_preview_pdf', '_preview_cache_dir', '_preview_cache_prune', '_upload_sessions_drop', '_upload_sessions_get', '_upload_sessions_locked', '_upload_sessions_path', '_upload_sessions_save', 'drive_edit_download', 'drive_edit_end', 'drive_edit_ensure_folder', 'drive_edit_info', 'drive_edit_link', 'drive_edit_status', 'drive_edit_synced', 'drive_edit_upload_session', 'drive_lock_release', 'drive_open', 'drive_open_link', 'drive_upload_chunk']
+__all__ = ['DRIVE_EXPORTS', 'DRIVE_OPEN_MAX', 'DRIVE_PREVIEW_EXPORTS', 'EDIT_FOLDER_MAX_BYTES', 'EDIT_FOLDER_MAX_FILES', 'EDIT_SESSION_TTL', 'EXECUTABLE_EXTS', 'EXECUTABLE_MIMES', 'OFFICE_CONVERT_EXTS', 'OFFICE_CONVERT_MAX', 'OFFICE_CONVERT_MIMES', 'PREVIEW_CACHE_MAX_AGE', 'PREVIEW_CACHE_MAX_BYTES', '_drive_download', '_drive_open_token_ok', '_drive_tree', '_edit_rel_segments', '_edit_session', '_edit_session_or_401', '_edit_sessions_locked', '_edit_token_key', '_ensure_session_lock', '_is_executable', '_office_convert_target', '_office_preview_pdf', '_preview_cache_dir', '_preview_cache_prune', '_upload_sessions_drop', '_upload_sessions_get', '_upload_sessions_locked', '_upload_sessions_path', '_upload_sessions_save', 'drive_edit_download', 'drive_edit_download_link', 'drive_edit_end', 'drive_edit_ensure_folder', 'drive_edit_info', 'drive_edit_link', 'drive_edit_status', 'drive_edit_synced', 'drive_edit_upload_session', 'drive_lock_release', 'drive_open', 'drive_open_link', 'drive_upload_chunk']

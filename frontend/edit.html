@@ -35,6 +35,10 @@ button.secondary{border-color:var(--rule);background:#fffdf8}
 button.secondary:hover{border-color:var(--ink)}
 .drop{background:#fffdf8}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
+dialog{border:1px solid var(--ink);background:var(--paper);color:var(--ink);
+max-width:min(480px,92vw);padding:20px}
+dialog::backdrop{background:rgba(27,24,21,.45)}
+dialog input{width:100%;font:inherit;padding:6px;margin:6px 0}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 </style></head>
 <body><main>
@@ -52,6 +56,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 <ul id="log"></ul>
 </section>
 </main>
+<dialog id="confirmDlg"><p id="confirmMsg"></p>
+<input id="confirmInput" readonly hidden>
+<div><button id="confirmOk"></button>
+<button id="confirmCancel" class="secondary"></button></div></dialog>
 <script src="config.js" onerror="void 0"></script>
 <script>
 'use strict';
@@ -128,37 +136,37 @@ function filesUrl(){
 }
 history.replaceState(null,'',location.pathname+location.search);
 const T={
-ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開く。',folderIntroShort:'保存先フォルダを選んで書き出す。',noFsaShort:'ダウンロードしたファイルを一度下へドロップする。',folderNoFsaShort:'展開したフォルダを一度下へドロップする。',dropWatch:'監視を始めた。アプリで保存するとDriveへ反映される。',pickerBlocked:'この画面では保存先を選べない。ダウンロードしたファイルを一度ドロップする。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件ある。Driveから直接編集可。',title:'チェックアウトして編集',expired:'期限切れ。Activityから開き直す。',
-intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開く。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押す。',
+ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開きます。',folderIntroShort:'保存先フォルダを選んで書き出します。',noFsaShort:'ダウンロードしたファイルを、下の欄へ一度ドロップします。',folderNoFsaShort:'展開したフォルダを、下の欄へ一度ドロップします。',dropWatch:'監視を始めました。アプリで保存すると、Driveへ反映されます。',pickerBlocked:'この画面では保存先を選べません。ダウンロードしたファイルを一度ドロップします。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件あります。Driveから直接編集できてしまいます。',title:'チェックアウトして編集',expired:'期限が切れています。Activityから開き直してください。',
+intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開きます。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押します。',
 write:'保存先を選んで書き出す',downloading:'Driveから取得しています…',
-written:'書き出しました。アプリで開いて編集し、保存する。変更を監視しています。',
+written:'書き出しました。アプリで開いて編集し、保存してください。変更を監視しています。',
 watching:'変更を監視中（保存するとDriveへ反映されます）',
 syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
-overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインした。元のフォルダへ戻る。',confirmCheckin:'編集を完了する？一時コピーを削除し、ロックを解除する。',confirmCheckinUnreflected:'未反映の変更がある。反映して編集を完了する？',cancel:'キャンセル（編集をやめる）',confirmCancel:'編集をやめてチェックアウトを解除する？未反映の変更はDriveへ送らない。反映済みの変更は残る。',cancelled:'編集をキャンセルした。元のフォルダへ戻る。',cancelFailed:'キャンセルできませんでした。チェックアウトはそのままです。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
-noFsa:'ダウンロードしたファイルを下の欄へ一度ドロップすると、そのファイルを監視し、アプリで保存するたびにDriveへ反映する。ドロップできない場合は、保存後にファイルを入れて反映する（何度でも反映できます）。',
-download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
-reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きた。もう一度試す。',networkError:'通信に失敗した。もう一度試す。',
-expires:'セッション期限',keepOpen:'編集が終わるまでこのページを開いたままにする。閉じてもチェックアウトは残ります（自動反映は止まります）。再開やチェックインはファイル一覧からできます。',
+overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。元のフォルダへ戻ります。',confirmCheckin:'編集を完了しますか？一時コピーを削除し、ロックを解除します。',confirmCheckinUnreflected:'未反映の変更があります。反映してから編集を完了しますか？',cancel:'キャンセル（編集をやめる）',confirmCancel:'編集をやめて、チェックアウトを解除しますか？未反映の変更はDriveへ送られません。反映済みの変更は残ります。',cancelled:'編集をキャンセルしました。元のフォルダへ戻ります。',cancelFailed:'キャンセルできませんでした。チェックアウトはそのままです。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除してください。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか、事前に確認してください。再開する場合は、Activityからチェックアウトし直します。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
+noFsa:'ダウンロードしたファイルを下の欄へ一度ドロップすると、そのファイルを監視します。アプリで保存するたびに、Driveへ反映されます。ドロップできない場合は、保存後にファイルを入れて反映してください（何度でも反映できます）。',
+download:'ダウンロード',downloadOpened:'ブラウザでダウンロードを開きました。保存したファイルを、下の欄へ一度ドロップします。',zipOpened:'ブラウザで編集ページを開きました。そちらでZIPをダウンロードできます。',externalFailed:'ブラウザを自動で開けませんでした。下のリンクをコピーして開いてください。',copyLink:'リンクをコピー',close:'閉じる',ok:'はい',backLabel:'戻る',drop:'編集したファイルをここへドロップ、またはクリックして選択',
+reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きました。もう一度お試しください。',networkError:'通信に失敗しました。もう一度お試しください。',
+expires:'セッション期限',keepOpen:'編集が終わるまで、このページを開いたままにしてください。閉じてもチェックアウトは残りますが、自動反映は止まります。再開やチェックインはファイル一覧からできます。',
 direct:'直接送信',relay:'中継送信',
-folderIntro:'チェックアウト中です（配下も含め、他の人は編集できません）。保存先フォルダを選ぶと、このフォルダの中身を構造ごと書き出します（選んだ場所の中に同名フォルダを作ります）。このページを開いている間、変更・新規ファイル・新規サブフォルダはDriveへ自動で反映されます。削除はDriveへ反映されません。終わったら「完了（チェックイン）」を押す。',
-folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。フォルダ内のファイルをアプリで編集して保存する。変更を監視しています。',
+folderIntro:'チェックアウト中です（配下も含め、他の人は編集できません）。保存先フォルダを選ぶと、このフォルダの中身を構造ごと書き出します（選んだ場所の中に同名フォルダを作ります）。このページを開いている間、変更・新規ファイル・新規サブフォルダはDriveへ自動で反映されます。削除はDriveへ反映されません。終わったら「完了（チェックイン）」を押します。',
+folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。フォルダ内のファイルをアプリで編集し、保存してください。変更を監視しています。',
 folderMeta:'件のファイル',skipped:'書き出し対象外（100MB超またはGoogleドキュメント等）',
 newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フォルダをDriveへ反映しました',
 deletedNote:'端末側で削除されましたが、Driveへは反映しません',
-zipDownload:'ZIPでダウンロード',folderNoFsa:'ZIPでダウンロードして展開し、展開したフォルダを下の欄へ一度ドロップすると、そのフォルダを監視し、保存するたびにDriveへ反映する（削除は反映されません）。ドロップできない場合は、変更したファイルやフォルダを入れて反映する。',
+zipDownload:'ZIPでダウンロード',folderNoFsa:'ZIPでダウンロードして展開し、展開したフォルダを下の欄へ一度ドロップすると、そのフォルダを監視します。保存するたびにDriveへ反映されます（削除は反映されません）。ドロップできない場合は、変更したファイルやフォルダを入れて反映してください。',
 folderDrop:'変更したファイル／フォルダをここへドロップ、またはクリックして選択'},
-en:{more:'Details',introShort:'Choose a location, write the file, open it in your app.',folderIntroShort:'Choose a destination folder and write the tree out.',noFsaShort:'Drop the downloaded file below once.',folderNoFsaShort:'Drop the extracted folder below once.',dropWatch:'Watching started. Saving in your app reflects to Drive.',pickerBlocked:'A save location cannot be chosen here. Drop the downloaded file once.',back:'← Back to Files',readonlyFailedWarn:'%s file(s) not read-only in Drive; direct editing is possible.',title:'Check Out and Edit',expired:'Expired. Reopen from the Activity.',
+en:{more:'Details',introShort:'Choose a location, write the file, open it in your app.',folderIntroShort:'Choose a destination folder and write the tree out.',noFsaShort:'Drop the downloaded file below once.',folderNoFsaShort:'Drop the extracted folder below once.',dropWatch:'Watching started. Saving in your app reflects to Drive.',pickerBlocked:'You cannot choose a save location on this screen. Drop the downloaded file once instead.',back:'← Back to Files',readonlyFailedWarn:'%s file(s) could not be made read-only, so they can still be edited directly in Drive.',title:'Check Out and Edit',expired:'This session has expired. Please reopen it from the Activity.',
 intro:'Checked out (other people cannot edit it). Choose where to save the file, then open it with the app associated with its extension. While this page stays open, every save is reflected back to Drive automatically. Press Finish (Check In) when done.',
 write:'Choose a Location and Write the File',downloading:'Fetching from Drive…',
 written:'Written. Open it in your app, edit and save; changes are being watched.',
 watching:'Watching for changes (saving reflects back to Drive)',
 syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
-overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Returning to the original folder.',confirmCheckin:'Finish editing? The temporary copy is deleted and the lock released.',confirmCheckinUnreflected:'Some changes are not reflected yet. Reflect them and finish editing?',cancel:'Cancel (Stop Editing)',confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.',cancelled:'Editing cancelled. Returning to the original folder.',cancelFailed:'Could not cancel; the checkout stays.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
+overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Taking you back to the original folder.',confirmCheckin:'Finish editing? The temporary copy is deleted and the lock released.',confirmCheckinUnreflected:'Some changes are not reflected yet. Reflect them and finish editing?',cancel:'Cancel (Stop Editing)',confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.',cancelled:'Editing cancelled. Taking you back to the original folder.',cancelFailed:'Could not cancel; the checkout stays.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser, so please delete it yourself.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
 noFsa:'Drop the downloaded file below once to watch it; every save in your app then reflects to Drive. If dropping is unavailable, drop the saved file to reflect it (as many times as you like).',
-download:'Download',drop:'Drop the edited file here, or click to choose it',
-reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Server error. Try again.',networkError:'Network error. Try again.',
+download:'Download',downloadOpened:'Opened the download in your browser. Drop the saved file below once.',zipOpened:'Opened the edit page in your browser; download the ZIP there.',externalFailed:'Could not open the browser automatically. Copy the link below and open it.',copyLink:'Copy Link',close:'Close',ok:'Yes',backLabel:'Back',drop:'Drop the edited file here, or click to choose it',
+reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Something went wrong on the server. Please try again.',networkError:'The connection failed. Please try again.',
 expires:'Session expires',keepOpen:'Keep this page open until you finish editing. Closing it keeps the checkout (automatic reflection stops); resume or check in from the file list.',
 direct:'direct',relay:'relayed',
 folderIntro:'Checked out, including everything inside (other people cannot edit it). Choose a destination folder and the whole tree is written out inside it (a folder with this name is created there). While this page stays open, changes, new files and new subfolders reflect back to Drive automatically. Deletions are not reflected. Press Finish (Check In) when done.',
@@ -169,6 +177,96 @@ deletedNote:'Deleted on this device; not reflected to Drive',
 zipDownload:'Download as ZIP',folderNoFsa:'Download and extract the ZIP, then drop the extracted folder below once to watch it; saves then reflect to Drive (deletions are not reflected). If dropping is unavailable, drop changed files or the folder to reflect them.',
 folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
 const $=id=>document.getElementById(id);
+const IN_DISCORD=params.has('frame_id');
+// confirm()/alert()/prompt() are silently disabled inside the
+// Discord Activity iframe (sandboxed, no allow-modals): the
+// native confirm() returned false at once, so Cancel and
+// Check In looked dead. All confirmation goes through this
+// in-page dialog instead.
+function showConfirm(message,okLabel){
+  return new Promise(resolve=>{
+    const d=$('confirmDlg');
+    $('confirmMsg').textContent=message;
+    $('confirmInput').hidden=true;
+    const ok=$('confirmOk'),cancel=$('confirmCancel');
+    ok.textContent=okLabel||T.ok;cancel.textContent=T.backLabel;
+    const done=v=>{d.close();resolve(v);};
+    ok.onclick=()=>done(true);
+    cancel.onclick=()=>done(false);
+    d.oncancel=e=>{e.preventDefault();done(false);};
+    d.showModal();ok.focus();
+  });
+}
+function showLinkFallback(url){
+  const d=$('confirmDlg');
+  $('confirmMsg').textContent=T.externalFailed;
+  const input=$('confirmInput');
+  input.hidden=false;input.value=url;
+  const ok=$('confirmOk'),cancel=$('confirmCancel');
+  ok.textContent=T.copyLink;cancel.textContent=T.close;
+  ok.onclick=async()=>{input.select();
+    try{await navigator.clipboard.writeText(url);}catch(e){}};
+  cancel.onclick=()=>d.close();
+  d.oncancel=e=>{e.preventDefault();d.close();};
+  d.showModal();input.select();
+}
+// Downloads: a blob anchor click is silently dropped in the
+// sandboxed Activity iframe (no allow-downloads), so inside
+// Discord the file is handed to the device browser through
+// the SDK's openExternalLink with a short-lived signed URL
+// (edit-download-link), exactly like the file list does.
+// The SDK handshake starts at load; creating the instance
+// lazily on click is the path that timed out before.
+let sdkPromise=null;
+function ensureSdk(){
+  if(!IN_DISCORD)return Promise.resolve(null);
+  if(!sdkPromise){
+    sdkPromise=(async()=>{
+      if(!window.DiscordSDK){
+        await new Promise((resolve,reject)=>{
+          const sc=document.createElement('script');
+          sc.src='discord-sdk.bundle.js';
+          sc.onload=resolve;
+          sc.onerror=()=>reject(new Error('sdk load failed'));
+          document.head.appendChild(sc);
+        });
+      }
+      const sdk=new window.DiscordSDK(
+        (window.PROJECT_TRACKER_CONFIG||{}).discordClientId||'');
+      sdk.ready().catch(()=>{});
+      return sdk;
+    })();
+  }
+  return sdkPromise.then(sdk=>Promise.race([sdk.ready().then(()=>sdk),
+    new Promise((_,rej)=>setTimeout(
+      ()=>rej(new Error('sdk ready timeout')),6000))]));
+}
+if(IN_DISCORD)ensureSdk().catch(()=>{});
+async function openExternal(url){
+  if(!IN_DISCORD){window.open(url,'_blank','noopener');return true;}
+  try{
+    const sdk=await ensureSdk();
+    const result=await Promise.race([
+      sdk.commands.openExternalLink({url}),
+      new Promise((_,rej)=>setTimeout(
+        ()=>rej(new Error('openExternalLink timeout')),120000))]);
+    if(result&&result.opened===false)
+      throw new Error('openExternalLink declined');
+    return true;
+  }catch(e){
+    try{const w=window.open(url,'_blank','noopener');if(w)return true;}
+    catch(_){}
+    showLinkFallback(url);
+    return false;
+  }
+}
+function saveBlob(blob,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+
 // One short action-first line; the rest folds into <details>
 // (In-App Help Unslop Rules).
 function setIntro(short,detail){
@@ -403,9 +501,9 @@ function endButton(){
   async function finish(cancel){
     if(ended||cancelling)return;
     if(cancel){
-      if(!confirm(T.confirmCancel))return;
-    }else if(!confirm(await hasUnreflectedChanges()
-        ?T.confirmCheckinUnreflected:T.confirmCheckin))return;
+      if(!await showConfirm(T.confirmCancel,T.cancel))return;
+    }else if(!await showConfirm(await hasUnreflectedChanges()
+        ?T.confirmCheckinUnreflected:T.confirmCheckin,T.end))return;
     btn.disabled=true;cancelBtn.disabled=true;
     let ok=true;
     if(cancel){
@@ -697,10 +795,7 @@ async function downloadFolderZip(){
     ...u32(centralSize),...u32(offset),...u16(0)]);
   const zip=new Blob([...parts,...central,end],
     {type:'application/zip'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(zip);
-  a.download=INFO.name+'.zip';a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  saveBlob(zip,INFO.name+'.zip');
   for(const f of (INFO.files||[]).filter(x=>x.skip))
     log(T.skipped+': '+f.path,true);
 }
@@ -814,8 +909,16 @@ function initFolder(){
     btn.textContent=T.zipDownload;
     btn.onclick=async()=>{
       btn.disabled=true;
-      try{await downloadFolderZip();}
-      catch(e){log(T.failed+': '+e.message,true);}
+      try{
+        const cfg=window.PROJECT_TRACKER_CONFIG||{};
+        if(IN_DISCORD&&cfg.editPageUrl){
+          const url=cfg.editPageUrl+'#t='+encodeURIComponent(TOKEN)
+            +'&circle='+encodeURIComponent(CIRCLE)
+            +'&lang='+encodeURIComponent(LANG)
+            +'&return_path='+encodeURIComponent(JSON.stringify(RETURN_PATH));
+          if(await openExternal(url))log(T.zipOpened);
+        }else await downloadFolderZip();
+      }catch(e){log(T.failed+': '+e.message,true);}
       btn.disabled=false;
     };
     actions.appendChild(btn);
@@ -916,10 +1019,10 @@ async function init(){
     btn.onclick=async()=>{
       btn.disabled=true;
       try{
-        const blob=await fetchBlob();
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(blob);a.download=INFO.name;
-        a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+        if(IN_DISCORD){
+          const data=await api('edit-download-link');
+          if(await openExternal(data.url))log(T.downloadOpened);
+        }else saveBlob(await fetchBlob(),INFO.name);
       }catch(e){log(T.failed+': '+e.message,true);}
       btn.disabled=false;
     };

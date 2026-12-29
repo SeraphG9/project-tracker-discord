@@ -151,8 +151,8 @@ check("drive row markup keyboard",
 # edit page: check-in/cancel confirmation dialogs (ja/en),
 # unreflected-changes wording, cancel skips final reflection
 # but otherwise ends like check-in (edit-end + return folder).
-for _needle in ("confirmCheckinUnreflected:'未反映の変更がある",
-                "confirmCancel:'編集をやめてチェックアウトを解除する？未反映の変更はDriveへ送らない。反映済みの変更は残る。'",
+for _needle in ("confirmCheckinUnreflected:'未反映の変更があります",
+                "confirmCancel:'編集をやめて、チェックアウトを解除しますか？未反映の変更はDriveへ送られません。反映済みの変更は残ります。'",
                 "confirmCheckinUnreflected:'Some changes are not reflected yet",
                 "confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.'",
                 "cancelBtn.onclick=()=>finish(true)",
@@ -174,7 +174,7 @@ for _needle in ("typeof window.showSaveFilePicker==='function';",
                 "setupFolderDrop();",
                 "getAsFileSystemHandle",
                 "watchDroppedFolder(dirHandle)",
-                "dropWatch:'監視を始めた",
+                "dropWatch:'監視を始めました",
                 "dropWatch:'Watching started"):
     check("edit drop-watch wiring: " + _needle[:40],
           _needle in _edit_html)
@@ -183,6 +183,38 @@ check("edit pickers not excluded in Activity",
       not in _edit_html
       and "showDirectoryPicker==='function'\n    &&!params.has('frame_id')"
       not in _edit_html)
+
+# Activity iframe is sandboxed without allow-modals /
+# allow-downloads: native confirm()/alert() silently do
+# nothing (dead Cancel button) and blob-anchor downloads
+# never start. Guard both regressions.
+_frontend = os.path.join(os.path.dirname(__file__), "..", "frontend")
+_native = []
+for _name in os.listdir(_frontend):
+    if _name.endswith((".js", ".html")) and "bundle" not in _name:
+        _src = open(os.path.join(_frontend, _name),
+                    encoding="utf-8").read()
+        _src = re.sub(r"//[^\n]*", "", _src)
+        if re.search(r"(?<![\w.])(confirm|alert|prompt)\(", _src):
+            _native.append(_name)
+check("no native confirm/alert/prompt in frontend", not _native)
+check("edit page in-page confirm dialog",
+      "function showConfirm(message,okLabel)" in _edit_html
+      and "await showConfirm(T.confirmCancel,T.cancel)" in _edit_html)
+check("edit download via signed link in Activity",
+      "api('edit-download-link')" in _edit_html
+      and "openExternalLink" in _edit_html)
+# edit-download-link route: signed URL bound to session file
+drive_edit._edit_session = lambda tok: {
+    "circle": slug, "kind": "file", "file_id": "file9", "uid": "u1"}
+code, obj = drive_edit.drive_edit_download_link(slug, "t")
+check("edit-download-link signed url", code == 200
+      and "download=1" in obj["url"] and "file_id=file9" in obj["url"]
+      and "token=" in obj["url"])
+drive_edit._edit_session = lambda tok: {
+    "circle": slug, "kind": "folder", "file_id": "dir1", "uid": "u1"}
+code, obj = drive_edit.drive_edit_download_link(slug, "t")
+check("edit-download-link folder refused", code == 400)
 
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

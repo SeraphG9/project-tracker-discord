@@ -443,7 +443,7 @@ function orgSectionDragEnd(ev){
 }
 async function moveSectionTo(sectionId,secId,kind){
   const t=T[LANG];
-  if(!isManager()){alert(managerOnlyText());return;}
+  if(!isManager()){showMessage(managerOnlyText());return;}
   if(!orgSectionDropValid(secId,kind,sectionId)) return;
   const sec=(DATA.sections||[]).find(x=>x.id===sectionId);
   if(!sec) return;
@@ -544,7 +544,7 @@ async function orgDrop(ev,secId,kind){
   }
   if(kind==='section-root'||kind==='insert-root') return;
   if((kind==='leader'||kind==='representative')&&!isManager()){
-    alert(managerOnlyText());return;}
+    showMessage(managerOnlyText());return;}
   if(kind==='representative'){
     // Change of representative by drag; memberships unchanged.
     try{
@@ -1288,7 +1288,7 @@ function openRoleImport(){
         sync_members:!!form.sync_members.checked});
       const done=(res.imported||[]).map(x=>x.name).join('、');
       closeDetail(true); await reloadData();
-      if(done) alert(t.importRolesDone+': '+done);
+      if(done) showMessage(t.importRolesDone+': '+done);
     }catch(e){out.textContent=t.failed+': '+e.message;}
   };
 }
@@ -1329,9 +1329,9 @@ function openForumSetting(){
   };
 }
 async function discussionState(id,state){
-  if(!canEdit()){alert(T[LANG].loginToEdit);return;}
+  if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
   try{await apiPost('/api/discussions/'+id+'/state',{state});closeDetail(true);await reloadData();}
-  catch(e){alert(T[LANG].failed+': '+e.message);}
+  catch(e){showMessage(T[LANG].failed+': '+e.message);}
 }
 
 // My Work extras: personal tasks kept on this device only (own work list). The board /

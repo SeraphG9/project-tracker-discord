@@ -400,7 +400,7 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
     # Shared-drive files: circle members only (Discord Activity
     # auto-auth; no Google login). Fully login-free write/delete
     # on this public URL would expose production files to anyone.
-    fm = re.search(r"/files(?:/(upload|replace|upload-session|upload-chunk|create-folder|ensure-folder|rename|move|trash|open|open-link|edit-link|edit-info|edit-status|edit-download|edit-upload-session|edit-upload-chunk|edit-ensure-folder|edit-synced|edit-end|checkin|force-release|readonly-reapply))?$", path)
+    fm = re.search(r"/files(?:/(upload|replace|upload-session|upload-chunk|create-folder|ensure-folder|rename|move|trash|open|open-link|edit-link|edit-info|edit-status|edit-download|edit-download-link|edit-upload-session|edit-upload-chunk|edit-ensure-folder|edit-synced|edit-end|checkin|force-release|readonly-reapply))?$", path)
     if fm and method in ("GET", "POST"):
         c = circle_of()
         if not c:
@@ -418,6 +418,7 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
         # each handler re-checks it against this circle.
         if method == "POST" and fm.group(1) in (
                 "edit-info", "edit-status", "edit-download",
+                "edit-download-link",
                 "edit-upload-session",
                 "edit-upload-chunk", "edit-ensure-folder",
                 "edit-synced", "edit-end"):
@@ -480,6 +481,9 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
                 code, obj = drive_edit_mod.drive_edit_info(c, edit_token)
             elif action == "edit-status":
                 code, obj = drive_edit_mod.drive_edit_status(c, edit_token)
+            elif action == "edit-download-link":
+                code, obj = drive_edit_mod.drive_edit_download_link(
+                    c, edit_token)
             elif action == "edit-download":
                 code, extra, obj = drive_edit_mod.drive_edit_download(
                     c, edit_token, payload)
