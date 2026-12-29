@@ -147,5 +147,22 @@ console.log(JSON.stringify({calls,prevented}));
 check("drive row markup keyboard",
       'class="row drive-row" tabindex="0" role="button"' in _files_js
       and 'onkeydown="driveRowKey(event,this)"' in _files_js)
+
+# edit page: check-in/cancel confirmation dialogs (ja/en),
+# unreflected-changes wording, cancel skips final reflection
+# but otherwise ends like check-in (edit-end + return folder).
+for _needle in ("confirmCheckinUnreflected:'未反映の変更がある",
+                "confirmCancel:'編集をやめてチェックアウトを解除する？未反映の変更はDriveへ送らない。反映済みの変更は残る。'",
+                "confirmCheckinUnreflected:'Some changes are not reflected yet",
+                "confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.'",
+                "cancelBtn.onclick=()=>finish(true)",
+                "btn.onclick=()=>finish(false)",
+                "uploadQueue.length=0",
+                "await api('edit-end')",
+                "cancel?'cancelled':'checkedIn'"):
+    check("edit dialog wiring: " + _needle[:40], _needle in _edit_html)
+check("cancel notice in file list",
+      "FILE_NOTICE==='cancelled'?t.cancelledEdit" in _files_js)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

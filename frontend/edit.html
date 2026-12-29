@@ -134,7 +134,7 @@ written:'書き出しました。アプリで開いて編集し、保存する�
 watching:'変更を監視中（保存するとDriveへ反映されます）',
 syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
-overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインした。元のフォルダへ戻る。',confirmCheckin:'チェックインする？一時コピーを削除し、ロックを解除する。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
+overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインした。元のフォルダへ戻る。',confirmCheckin:'編集を完了する？一時コピーを削除し、ロックを解除する。',confirmCheckinUnreflected:'未反映の変更がある。反映して編集を完了する？',cancel:'キャンセル（編集をやめる）',confirmCancel:'編集をやめてチェックアウトを解除する？未反映の変更はDriveへ送らない。反映済みの変更は残る。',cancelled:'編集をキャンセルした。元のフォルダへ戻る。',cancelFailed:'キャンセルできませんでした。チェックアウトはそのままです。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
 noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映する（何度でも反映できます）。',
 download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きた。もう一度試す。',networkError:'通信に失敗した。もう一度試す。',
@@ -154,7 +154,7 @@ written:'Written. Open it in your app, edit and save; changes are being watched.
 watching:'Watching for changes (saving reflects back to Drive)',
 syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
-overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Returning to the original folder.',confirmCheckin:'Check in? The temporary copy is deleted and the lock released.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
+overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Returning to the original folder.',confirmCheckin:'Finish editing? The temporary copy is deleted and the lock released.',confirmCheckinUnreflected:'Some changes are not reflected yet. Reflect them and finish editing?',cancel:'Cancel (Stop Editing)',confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.',cancelled:'Editing cancelled. Returning to the original folder.',cancelFailed:'Could not cancel; the checkout stays.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
 noFsa:'This browser cannot choose a save location or watch the file. Download it, edit, then drop the saved file below to reflect it (as many times as you like).',
 download:'Download',drop:'Drop the edited file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Server error. Try again.',networkError:'Network error. Try again.',
@@ -209,6 +209,7 @@ async function api(action,body){
   return data;
 }
 let INFO=null,handle=null,blobCache=null,syncing=false,ended=false;
+let cancelling=false,reflectFailed=false;
 let localModified=0,localSize=-1,pending=null;
 function setProgress(sent,total,via){
   const pct=total?Math.min(100,Math.floor(sent*100/total)):100;
@@ -293,17 +294,18 @@ async function uploadFile(file,force,target){
   return result;
 }
 async function reflect(file,force){
-  if(syncing||ended)return false;
+  if(syncing||ended||cancelling)return false;
   syncing=true;log(T.syncing);
   try{
     await uploadFile(file,force);
-    log(T.synced);
+    reflectFailed=false;log(T.synced);
     if(handle){
       const after=await handle.getFile();
       localModified=after.lastModified;localSize=after.size;pending=null;
     }
     return true;
   }catch(e){
+    reflectFailed=true;
     if(e.status===401){sessionLost(e);return false;}
     if(e.status===409){
       log(T.conflict,true);
@@ -340,7 +342,7 @@ setInterval(async()=>{
 // size/mtime; wait for one stable reading (apps write in
 // pieces), then reflect.
 setInterval(async()=>{
-  if(!handle||syncing||ended)return;
+  if(!handle||syncing||ended||cancelling)return;
   let file;try{file=await handle.getFile();}catch(e){return;}
   if(file.lastModified===localModified&&file.size===localSize){
     pending=null;return;}
@@ -359,16 +361,60 @@ async function fetchBlob(){
   blobCache=await res.blob();
   return blobCache;
 }
+// Unreflected = saved on this device but not yet in Drive:
+// a pending/failed reflection, a queued folder upload, or a
+// watched file/folder that differs from the reflected baseline.
+// Download-and-drop edits cannot be seen until dropped, so
+// they do not count here.
+async function hasUnreflectedChanges(){
+  if(reflectFailed||syncing||queueRunning||uploadQueue.length
+      ||pending||pendingStable.size||failedPaths.size)
+    return true;
+  try{
+    if(INFO&&INFO.kind==='folder'&&folderWritten){
+      const found=new Map(),dirs=new Set();
+      await scanDir(dirRoot,'',found,dirs);
+      for(const rel of dirs)if(!knownDirs.has(rel))return true;
+      for(const [rel,file] of found){
+        const base=baseline.get(rel);
+        if(!base||base.size!==file.size
+            ||base.mtime!==file.lastModified)return true;
+      }
+      return false;
+    }
+    if(handle){
+      const file=await handle.getFile();
+      return file.lastModified!==localModified
+        ||file.size!==localSize;
+    }
+  }catch(e){return true;}
+  return false;
+}
 function endButton(){
   const btn=document.createElement('button');
   btn.className='secondary';btn.textContent=T.end;
-  btn.onclick=async()=>{
-    if(!confirm(T.confirmCheckin))return;
-    btn.disabled=true;
-    // Final reflection first; if anything is unreflected
-    // (conflict/failure), keep the lock and the local copy.
+  const cancelBtn=document.createElement('button');
+  cancelBtn.className='secondary';cancelBtn.textContent=T.cancel;
+  // Check-in and cancel end the same way (lock and Drive
+  // read-only released, temporary copy deleted, back to the
+  // original folder); cancel only skips the final reflection,
+  // so unreflected changes never reach Drive.
+  async function finish(cancel){
+    if(ended||cancelling)return;
+    if(cancel){
+      if(!confirm(T.confirmCancel))return;
+    }else if(!confirm(await hasUnreflectedChanges()
+        ?T.confirmCheckinUnreflected:T.confirmCheckin))return;
+    btn.disabled=true;cancelBtn.disabled=true;
     let ok=true;
-    if(INFO&&INFO.kind==='folder'&&folderWritten){
+    if(cancel){
+      cancelling=true;pending=null;
+      uploadQueue.length=0;pendingStable.clear();
+      // An upload already in flight finishes (it counts as
+      // reflected); nothing new is started or queued.
+      while(syncing||queueRunning)
+        await new Promise(r=>setTimeout(r,500));
+    }else if(INFO&&INFO.kind==='folder'&&folderWritten){
       queueFailed=0;
       await scanFolderOnce();
       // A changed file needs one stable reading before it is
@@ -388,14 +434,16 @@ function endButton(){
       }catch(e){ok=false;}
     }
     if(!ok||ended){
-      btn.disabled=false;
+      cancelling=false;
+      btn.disabled=false;cancelBtn.disabled=false;
       if(!ended)log(T.checkinFailed,true);
       return;
     }
     try{await api('edit-end');}
     catch(e){
-      btn.disabled=false;
-      log(T.failed+': '+e.message,true);
+      cancelling=false;
+      btn.disabled=false;cancelBtn.disabled=false;
+      log((cancel?T.cancelFailed:T.failed+': '+e.message),true);
       return;
     }
     ended=true;
@@ -403,7 +451,7 @@ function endButton(){
     sessionStorage.removeItem('ptEditCircle');
     sessionStorage.removeItem('ptEditReturnPath');
     $('actions').innerHTML='';$('drop').hidden=true;
-    log(T.ended);
+    log(cancel?T.cancelled:T.ended);
     // Delete the temporary copy (best effort: browsers
     // without handle removal, and plain downloads, need a
     // manual delete -- say so instead of pretending).
@@ -420,10 +468,14 @@ function endButton(){
     handle=null;dirRoot=null;folderWritten=false;
     log(deleted?T.deletedCopy:T.manualDelete,!deleted);
     try{sessionStorage.setItem('ptFileNotice',
-      deleted?'checkedIn':'manualDelete');}catch(e){}
+      deleted?(cancel?'cancelled':'checkedIn')
+        :'manualDelete');}catch(e){}
     location.href=filesUrl();
-  };
+  }
+  btn.onclick=()=>finish(false);
+  cancelBtn.onclick=()=>finish(true);
   $('actions').appendChild(btn);
+  $('actions').appendChild(cancelBtn);
 }
 
 // ---- Folder edit sessions (2026-12-29) ----
@@ -438,6 +490,7 @@ const pendingStable=new Map();
 const deletedNoted=new Set();
 const uploadQueue=[];
 let queueRunning=false,queueFailed=0;
+const failedPaths=new Set();
 const isTempName=name=>name.startsWith('~$')
   ||name==='.DS_Store'||name==='Thumbs.db'||name==='desktop.ini';
 async function dirForPath(root,segments,create){
@@ -459,6 +512,7 @@ async function scanDir(dir,prefix,out,dirs){
   }
 }
 function queueUpload(job){
+  if(cancelling||ended)return;
   uploadQueue.push(job);
   if(!queueRunning)runUploadQueue();
 }
@@ -471,6 +525,7 @@ async function runUploadQueue(){
       const result=await uploadFile(job.file,job.force,
         {file_id:job.fileId||'',path:job.path,
          mime:job.file.type||'application/octet-stream'});
+      failedPaths.delete(job.path);
       baseline.set(job.path,{size:job.file.size,
         mtime:job.file.lastModified,
         fileId:result.id||job.fileId||''});
@@ -478,7 +533,7 @@ async function runUploadQueue(){
       log((job.fileId?T.synced:T.newFile)+': '+job.path);
     }catch(e){
       if(e.status===409){
-        queueFailed++;
+        queueFailed++;failedPaths.add(job.path);
         log(T.conflict+' '+job.path,true);
         const btn=document.createElement('button');
         btn.textContent=T.overwrite+': '+job.path;
@@ -486,14 +541,14 @@ async function runUploadQueue(){
           queueUpload({...job,force:true});};
         $('actions').appendChild(btn);
       }else if(e.status===401){sessionLost(e);return;}
-      else{queueFailed++;
+      else{queueFailed++;failedPaths.add(job.path);
         log(T.failed+': '+job.path+' '+e.message,true);}
     }
   }
   queueRunning=false;
 }
 async function scanFolderOnce(){
-  if(!folderWritten||!dirRoot||ended||scanning)return;
+  if(!folderWritten||!dirRoot||ended||cancelling||scanning)return;
   scanning=true;
   try{
     const found=new Map(),dirs=new Set();
@@ -825,7 +880,7 @@ async function init(){
   endButton();
 }
 window.addEventListener('beforeunload',e=>{
-  if((handle||folderWritten)&&!ended){e.preventDefault();e.returnValue='';}
+  if((handle||folderWritten)&&!ended&&!cancelling){e.preventDefault();e.returnValue='';}
 });
 init();
 </script>
