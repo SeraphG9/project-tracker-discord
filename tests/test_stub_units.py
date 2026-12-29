@@ -164,5 +164,25 @@ for _needle in ("confirmCheckinUnreflected:'未反映の変更がある",
 check("cancel notice in file list",
       "FILE_NOTICE==='cancelled'?t.cancelledEdit" in _files_js)
 
+# edit page: pickers are attempted in the Activity too; a
+# SecurityError (cross-origin iframe) falls back to
+# drop-once-and-watch via getAsFileSystemHandle.
+for _needle in ("typeof window.showSaveFilePicker==='function';",
+                "typeof window.showDirectoryPicker==='function';",
+                "e.name==='SecurityError'",
+                "setupSingleDrop();",
+                "setupFolderDrop();",
+                "getAsFileSystemHandle",
+                "watchDroppedFolder(dirHandle)",
+                "dropWatch:'監視を始めた",
+                "dropWatch:'Watching started"):
+    check("edit drop-watch wiring: " + _needle[:40],
+          _needle in _edit_html)
+check("edit pickers not excluded in Activity",
+      "showSaveFilePicker==='function'\n    &&!params.has('frame_id')"
+      not in _edit_html
+      and "showDirectoryPicker==='function'\n    &&!params.has('frame_id')"
+      not in _edit_html)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

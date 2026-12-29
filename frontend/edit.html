@@ -57,10 +57,11 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 'use strict';
 // Edit session page (2026-12-29). Reached by plain same-frame
 // navigation from the file list, inside the Activity or in a
-// browser. File System Access is used where available (plain
-// browser); inside the Activity iframe it is blocked, so the
-// download-and-drop fallback is used there: write the Drive file to a chosen location, watch
-// it, and reflect every save back to Drive automatically.
+// browser. The save/directory pickers are tried first; in a
+// cross-origin iframe (the Discord Activity) Chromium rejects
+// them with SecurityError by spec, so there the downloaded
+// file/folder is dropped once, its handle is taken from the
+// drop, and that handle is watched instead.
 // The one-file token arrives in the fragment, is removed from
 // the address bar at once, and is kept only in sessionStorage.
 // Same-origin by default (this page is served from the API
@@ -127,7 +128,7 @@ function filesUrl(){
 }
 history.replaceState(null,'',location.pathname+location.search);
 const T={
-ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開く。',folderIntroShort:'保存先フォルダを選んで書き出す。',noFsaShort:'ダウンロードして編集し、下へドロップする。',folderNoFsaShort:'ZIPを展開して編集し、下へドロップする。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件ある。Driveから直接編集可。',title:'チェックアウトして編集',expired:'期限切れ。Activityから開き直す。',
+ja:{more:'詳しく',introShort:'保存先を選んで書き出し、アプリで開く。',folderIntroShort:'保存先フォルダを選んで書き出す。',noFsaShort:'ダウンロードしたファイルを一度下へドロップする。',folderNoFsaShort:'展開したフォルダを一度下へドロップする。',dropWatch:'監視を始めた。アプリで保存するとDriveへ反映される。',pickerBlocked:'この画面では保存先を選べない。ダウンロードしたファイルを一度ドロップする。',back:'← ファイル一覧へ戻る',readonlyFailedWarn:'読み取り専用にできなかったファイルが%s件ある。Driveから直接編集可。',title:'チェックアウトして編集',expired:'期限切れ。Activityから開き直す。',
 intro:'チェックアウト中です（他の人は編集できません）。保存先を選んでファイルを書き出し、拡張子に紐づけられたアプリで開く。このページを開いている間、保存するたびにDriveへ自動で反映されます。終わったら「完了（チェックイン）」を押す。',
 write:'保存先を選んで書き出す',downloading:'Driveから取得しています…',
 written:'書き出しました。アプリで開いて編集し、保存する。変更を監視しています。',
@@ -135,7 +136,7 @@ watching:'変更を監視中（保存するとDriveへ反映されます）',
 syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
 overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインした。元のフォルダへ戻る。',confirmCheckin:'編集を完了する？一時コピーを削除し、ロックを解除する。',confirmCheckinUnreflected:'未反映の変更がある。反映して編集を完了する？',cancel:'キャンセル（編集をやめる）',confirmCancel:'編集をやめてチェックアウトを解除する？未反映の変更はDriveへ送らない。反映済みの変更は残る。',cancelled:'編集をキャンセルした。元のフォルダへ戻る。',cancelFailed:'キャンセルできませんでした。チェックアウトはそのままです。',deletedCopy:'端末の一時コピーを削除しました。',manualDelete:'端末の一時コピーはブラウザから削除できませんでした。手動で削除する。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか事前に確認する。再開する場合はActivityからチェックアウトし直す。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
-noFsa:'このブラウザでは保存先選択と自動監視が使えません。ダウンロードして編集し、保存後に下の欄へファイルを入れて反映する（何度でも反映できます）。',
+noFsa:'ダウンロードしたファイルを下の欄へ一度ドロップすると、そのファイルを監視し、アプリで保存するたびにDriveへ反映する。ドロップできない場合は、保存後にファイルを入れて反映する（何度でも反映できます）。',
 download:'ダウンロード',drop:'編集したファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きた。もう一度試す。',networkError:'通信に失敗した。もう一度試す。',
 expires:'セッション期限',keepOpen:'編集が終わるまでこのページを開いたままにする。閉じてもチェックアウトは残ります（自動反映は止まります）。再開やチェックインはファイル一覧からできます。',
@@ -145,9 +146,9 @@ folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書�
 folderMeta:'件のファイル',skipped:'書き出し対象外（100MB超またはGoogleドキュメント等）',
 newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フォルダをDriveへ反映しました',
 deletedNote:'端末側で削除されましたが、Driveへは反映しません',
-zipDownload:'ZIPでダウンロード',folderNoFsa:'このブラウザではフォルダの保存先選択と自動監視が使えません。ZIPでダウンロードして展開・編集し、変更したファイルやフォルダを下の欄へドロップして反映する（何度でも反映できます。削除は反映されません）。',
+zipDownload:'ZIPでダウンロード',folderNoFsa:'ZIPでダウンロードして展開し、展開したフォルダを下の欄へ一度ドロップすると、そのフォルダを監視し、保存するたびにDriveへ反映する（削除は反映されません）。ドロップできない場合は、変更したファイルやフォルダを入れて反映する。',
 folderDrop:'変更したファイル／フォルダをここへドロップ、またはクリックして選択'},
-en:{more:'Details',introShort:'Choose a location, write the file, open it in your app.',folderIntroShort:'Choose a destination folder and write the tree out.',noFsaShort:'Download, edit, then drop the file below.',folderNoFsaShort:'Extract the ZIP, edit, then drop files below.',back:'← Back to Files',readonlyFailedWarn:'%s file(s) not read-only in Drive; direct editing is possible.',title:'Check Out and Edit',expired:'Expired. Reopen from the Activity.',
+en:{more:'Details',introShort:'Choose a location, write the file, open it in your app.',folderIntroShort:'Choose a destination folder and write the tree out.',noFsaShort:'Drop the downloaded file below once.',folderNoFsaShort:'Drop the extracted folder below once.',dropWatch:'Watching started. Saving in your app reflects to Drive.',pickerBlocked:'A save location cannot be chosen here. Drop the downloaded file once.',back:'← Back to Files',readonlyFailedWarn:'%s file(s) not read-only in Drive; direct editing is possible.',title:'Check Out and Edit',expired:'Expired. Reopen from the Activity.',
 intro:'Checked out (other people cannot edit it). Choose where to save the file, then open it with the app associated with its extension. While this page stays open, every save is reflected back to Drive automatically. Press Finish (Check In) when done.',
 write:'Choose a Location and Write the File',downloading:'Fetching from Drive…',
 written:'Written. Open it in your app, edit and save; changes are being watched.',
@@ -155,7 +156,7 @@ watching:'Watching for changes (saving reflects back to Drive)',
 syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
 overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Returning to the original folder.',confirmCheckin:'Finish editing? The temporary copy is deleted and the lock released.',confirmCheckinUnreflected:'Some changes are not reflected yet. Reflect them and finish editing?',cancel:'Cancel (Stop Editing)',confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.',cancelled:'Editing cancelled. Returning to the original folder.',cancelFailed:'Could not cancel; the checkout stays.',deletedCopy:'Deleted the temporary copy on this device.',manualDelete:'The temporary copy on this device could not be deleted from the browser. Delete it manually.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
-noFsa:'This browser cannot choose a save location or watch the file. Download it, edit, then drop the saved file below to reflect it (as many times as you like).',
+noFsa:'Drop the downloaded file below once to watch it; every save in your app then reflects to Drive. If dropping is unavailable, drop the saved file to reflect it (as many times as you like).',
 download:'Download',drop:'Drop the edited file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Server error. Try again.',networkError:'Network error. Try again.',
 expires:'Session expires',keepOpen:'Keep this page open until you finish editing. Closing it keeps the checkout (automatic reflection stops); resume or check in from the file list.',
@@ -165,7 +166,7 @@ folderWrite:'Choose a Destination Folder and Write',folderWritten:'Written. Edit
 folderMeta:' files',skipped:'Not written out (over 100MB or a Google document)',
 newFile:'Reflected a new file to Drive',newFolder:'Reflected a new folder to Drive',
 deletedNote:'Deleted on this device; not reflected to Drive',
-zipDownload:'Download as ZIP',folderNoFsa:'This browser cannot choose a folder or watch it. Download the ZIP, extract and edit, then drop changed files or the folder below to reflect them (as many times as you like; deletions are not reflected).',
+zipDownload:'Download as ZIP',folderNoFsa:'Download and extract the ZIP, then drop the extracted folder below once to watch it; saves then reflect to Drive (deletions are not reflected). If dropping is unavailable, drop changed files or the folder to reflect them.',
 folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
 const $=id=>document.getElementById(id);
 // One short action-first line; the rest folds into <details>
@@ -749,6 +750,31 @@ async function collectDropped(dataTransfer){
     return {path:segments.join('/'),file:item.file};
   }).filter(item=>item.path);
 }
+async function watchDroppedFolder(dirHandle){
+  // The dropped folder is the extracted copy. Baseline from
+  // the Drive listing: files whose size already differs are
+  // queued at once, the rest are watched for later saves.
+  dirRoot=dirHandle;dirParent=null;
+  const byPath=new Map((INFO.files||[])
+    .filter(f=>!f.skip).map(f=>[f.path,f]));
+  const found=new Map(),dirs=new Set();
+  await scanDir(dirRoot,'',found,dirs);
+  for(const rel of dirs)knownDirs.add(rel);
+  for(const rel of INFO.folders||[])knownDirs.add(rel);
+  folderWritten=true;
+  for(const [rel,file] of found){
+    const src=byPath.get(rel);
+    if(src&&Number(src.size)===file.size){
+      baseline.set(rel,{size:file.size,
+        mtime:file.lastModified,fileId:src.id});
+    }else{
+      baseline.set(rel,{size:-1,mtime:-1,
+        fileId:src?src.id:''});
+      pendingStable.set(rel,file.size+':'+file.lastModified);
+    }
+  }
+  log(T.dropWatch);log(T.watching);
+}
 function initFolder(){
   $('title').textContent=INFO.name;
   const count=(INFO.files||[]).length;
@@ -756,8 +782,7 @@ function initFolder(){
     +fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasDir=typeof window.showDirectoryPicker==='function'
-    &&!params.has('frame_id');
+  const hasDir=typeof window.showDirectoryPicker==='function';
   setIntro(hasDir?T.folderIntroShort:T.folderNoFsaShort,
     (hasDir?T.folderIntro:T.folderNoFsa)+' '+T.keepOpen);
   const actions=$('actions');
@@ -769,12 +794,22 @@ function initFolder(){
       try{await writeFolderOut();btn.remove();}
       catch(e){
         btn.disabled=false;
-        if(!(e&&e.name==='AbortError'))
-          log(T.failed+': '+e.message,true);
+        if(e&&e.name==='AbortError')return;
+        if(e&&e.name==='SecurityError'){
+          // Cross-origin iframe (Discord Activity): the
+          // picker is rejected by spec. Fall back to
+          // drop-once-and-watch.
+          btn.remove();log(T.pickerBlocked,true);
+          setIntro(T.folderNoFsaShort,T.folderNoFsa+' '+T.keepOpen);
+          setupFolderDrop();
+          return;
+        }
+        log(T.failed+': '+e.message,true);
       }
     };
     actions.appendChild(btn);
-  }else{
+  }else setupFolderDrop();
+  function setupFolderDrop(){
     const btn=document.createElement('button');
     btn.textContent=T.zipDownload;
     btn.onclick=async()=>{
@@ -804,7 +839,21 @@ function initFolder(){
     drop.ondragleave=()=>drop.classList.remove('over');
     drop.ondrop=async e=>{e.preventDefault();
       drop.classList.remove('over');
-      await reflectDropped(await collectDropped(e.dataTransfer));};
+      // Take handles synchronously in the drop tick; a
+      // dropped folder handle can be watched like a picked
+      // one, so one drop starts automatic reflection.
+      const handlePromises=[...(e.dataTransfer.items||[])]
+        .filter(i=>i.kind==='file'&&i.getAsFileSystemHandle)
+        .map(i=>i.getAsFileSystemHandle().catch(()=>null));
+      const items=await collectDropped(e.dataTransfer);
+      const handles=(await Promise.all(handlePromises))
+        .filter(Boolean);
+      const dirHandle=handles.find(h=>h.kind==='directory');
+      if(dirHandle&&!folderWritten){
+        await watchDroppedFolder(dirHandle);
+        return;
+      }
+      await reflectDropped(items);};
   }
   endButton();
 }
@@ -820,8 +869,7 @@ async function init(){
   $('meta').textContent=fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasFsa=typeof window.showSaveFilePicker==='function'
-    &&!params.has('frame_id');
+  const hasFsa=typeof window.showSaveFilePicker==='function';
   setIntro(hasFsa?T.introShort:T.noFsaShort,(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen);
   const actions=$('actions');
   if(hasFsa){
@@ -830,20 +878,29 @@ async function init(){
     btn.onclick=async()=>{
       btn.disabled=true;
       try{
-        const blob=await fetchBlob();
         const ext=INFO.name.includes('.')
           ?'.'+INFO.name.split('.').pop().toLowerCase():'';
         try{
+          // Pick first, while the click's user activation
+          // lasts; fetching first can let it expire.
           handle=await window.showSaveFilePicker({
             suggestedName:INFO.name,
             ...(INFO.mime&&ext?{types:[{description:INFO.name,
               accept:{[INFO.mime]:[ext]}}]}:{})});
         }catch(e){
           if(e&&e.name==='AbortError'){btn.disabled=false;return;}
-          // User activation may have expired while fetching;
-          // the blob is cached, so a second click picks at once.
+          if(e&&e.name==='SecurityError'){
+            // Cross-origin iframe (Discord Activity): the
+            // picker is rejected by spec. Fall back to
+            // drop-once-and-watch.
+            btn.remove();log(T.pickerBlocked,true);
+            setIntro(T.noFsaShort,T.noFsa+' '+T.keepOpen);
+            setupSingleDrop();
+            return;
+          }
           btn.disabled=false;log(T.failed+': '+e.message,true);return;
         }
+        const blob=await fetchBlob();
         const w=await handle.createWritable();
         await w.write(blob);await w.close();
         const written=await handle.getFile();
@@ -852,7 +909,8 @@ async function init(){
       }catch(e){btn.disabled=false;log(T.failed+': '+e.message,true);}
     };
     actions.appendChild(btn);
-  }else{
+  }else setupSingleDrop();
+  function setupSingleDrop(){
     const btn=document.createElement('button');
     btn.textContent=T.download;
     btn.onclick=async()=>{
@@ -874,8 +932,31 @@ async function init(){
       input.value='';};
     drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
     drop.ondragleave=()=>drop.classList.remove('over');
-    drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');
-      const f=e.dataTransfer.files[0];if(f)reflect(f,false);};
+    drop.ondrop=async e=>{e.preventDefault();
+      drop.classList.remove('over');
+      const f=e.dataTransfer.files[0];
+      // Take the handle synchronously in the drop tick; a
+      // dropped file handle can be watched, so one drop
+      // starts automatic reflection on every later save.
+      const item=[...(e.dataTransfer.items||[])]
+        .find(i=>i.kind==='file'&&i.getAsFileSystemHandle);
+      const dropped=item
+        ?await item.getAsFileSystemHandle().catch(()=>null)
+        :null;
+      if(dropped&&dropped.kind==='file'&&!handle){
+        try{
+          const file=await dropped.getFile();
+          handle=dropped;
+          localModified=file.lastModified;localSize=file.size;
+          pending=null;
+          log(T.dropWatch);log(T.watching);
+          // Already edited before the drop: reflect now.
+          if(blobCache&&file.size!==blobCache.size)
+            reflect(file,false);
+          return;
+        }catch(err){handle=null;}
+      }
+      if(f)reflect(f,false);};
   }
   endButton();
 }
