@@ -39,6 +39,25 @@ const fmtSize=n=>{
 };
 const fmtModified=iso=>iso?new Date(iso).toLocaleString(
   LANG==='ja'?'ja-JP':'en-US',{dateStyle:'medium',timeStyle:'short'}):'';
+// Whole-row activation (2026-12-29): clicking anywhere on a
+// drive row opens the folder / file preview. Buttons and the
+// name link inside the row keep their own action and must not
+// also trigger the row.
+function activateDriveRow(event,row){
+  if(event.target!==row&&event.target.closest(
+      'button,a,label,input,select,textarea'))return;
+  if(row.dataset.folder){
+    openFileFolder(row.dataset.id,row.dataset.name);return;}
+  if(previewKind(row.dataset.name||'',row.dataset.mime||'')){
+    previewDriveFile(row);return;}
+  openDriveFile(event,row);
+}
+function driveRowKey(event,row){
+  if(event.target!==row)return;
+  if(event.key!=='Enter'&&event.key!==' ')return;
+  event.preventDefault();
+  activateDriveRow(event,row);
+}
 function pageFiles(){
   const t=T[LANG], cfg=DATA.files||{};
   if(!cfg.enabled) return `<section class="card"><h2>${t.filesTitle} ${helpBtn('files')}</h2><p class="muted">${t.filesNotConfigured}</p></section>`;
@@ -79,7 +98,7 @@ function pageFiles(){
     const nameBtn=isFolder
       ?`<button class="linklike" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="openFileFolder(this.dataset.id,this.dataset.name)">${esc(f.name)}</button>`
       :`<a href="${esc(API_BASE+'/api/files/open?circle='+encodeURIComponent(CIRCLE)+'&file_id='+encodeURIComponent(f.id)+'&download=1')}" target="_blank" rel="noopener" data-id="${esc(f.id)}" data-name="${esc(f.name)}" data-mime="${esc(f.mimeType||'')}" data-size="${esc(f.size||'')}" data-modified="${esc(f.modifiedTime||'')}" data-version="${esc(f.version||'')}" data-link="${esc(f.webViewLink||'')}" onclick="return openDriveFile(event,this)">${esc(f.name)}</a>`;
-    return `<div class="row"><div><div class="t">${nameBtn}</div>
+    return `<div class="row drive-row" tabindex="0" role="button" aria-label="${esc(f.name)}" data-id="${esc(f.id)}" data-name="${esc(f.name)}" data-mime="${esc(f.mimeType||'')}" data-size="${esc(f.size||'')}" data-modified="${esc(f.modifiedTime||'')}" data-version="${esc(f.version||'')}" data-link="${esc(f.webViewLink||'')}" data-folder="${isFolder?'1':''}" onclick="activateDriveRow(event,this)" onkeydown="driveRowKey(event,this)"><div><div class="t">${nameBtn}</div>
       <div class="meta">${esc(fmtModified(f.modifiedTime))}${isFolder?'':' ・ '+fmtSize(f.size)}${lockBadge(lock)}</div></div>
       <div class="right">
         ${isFolder?`<button type="button" class="btn-small" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="editDriveFolderOnDevice(this)"${dis(editDisabled)}>${resume?t.resumeEdit:t.editFolderOnDevice}</button>`:''}

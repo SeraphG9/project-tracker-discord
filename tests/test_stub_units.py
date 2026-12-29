@@ -107,5 +107,45 @@ check("checkout passes return path",
 check("check-in navigates to original folder",
       "location.href=filesUrl();" in _edit_html
       and "'#files'+path" in _edit_html)
+
+# drive rows: whole row activates, inner buttons do not, keys work
+_m = re.search(r"function activateDriveRow.*?\n}\nfunction driveRowKey.*?\n}\n",
+               _files_js, re.S)
+check("drive row handlers present", bool(_m))
+if _m:
+    _js = """
+const calls=[];
+const openFileFolder=(id,name)=>calls.push(['folder',id,name]);
+const previewKind=(n,m)=>n.endsWith('.docx')?'docx':'';
+const previewDriveFile=el=>calls.push(['preview',el.dataset.id]);
+const openDriveFile=(e,el)=>calls.push(['open',el.dataset.id]);
+""" + _m.group(0) + """
+const row=(ds)=>({dataset:ds});
+const folder=row({folder:'1',id:'f1',name:'旧チーム'});
+const doc=row({folder:'',id:'d1',name:'脚本.docx',mime:''});
+const bin=row({folder:'',id:'b1',name:'x.blend',mime:''});
+activateDriveRow({target:folder},folder);
+activateDriveRow({target:doc},doc);
+activateDriveRow({target:bin},bin);
+const btn={closest:sel=>'button'};
+activateDriveRow({target:btn},doc);
+let prevented=0;
+driveRowKey({target:folder,key:'Enter',preventDefault:()=>prevented++},folder);
+driveRowKey({target:folder,key:' ',preventDefault:()=>prevented++},folder);
+driveRowKey({target:folder,key:'Tab',preventDefault:()=>prevented++},folder);
+console.log(JSON.stringify({calls,prevented}));
+"""
+    _out = subprocess.run(["node", "-e", _js], capture_output=True,
+                          text=True, timeout=10)
+    _got = json.loads(_out.stdout or "{}")
+    check("drive row click actions",
+          _got.get("calls") == [["folder", "f1", "旧チーム"],
+                                ["preview", "d1"], ["open", "b1"],
+                                ["folder", "f1", "旧チーム"],
+                                ["folder", "f1", "旧チーム"]])
+    check("drive row keys prevent scroll", _got.get("prevented") == 2)
+check("drive row markup keyboard",
+      'class="row drive-row" tabindex="0" role="button"' in _files_js
+      and 'onkeydown="driveRowKey(event,this)"' in _files_js)
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
