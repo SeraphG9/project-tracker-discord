@@ -543,7 +543,7 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
     # Shared-drive files: circle members only (Discord Activity
     # auto-auth; no Google login). Fully login-free write/delete
     # on this public URL would expose production files to anyone.
-    fm = re.search(r"/files(?:/(upload|replace|upload-session|upload-chunk|create-folder|ensure-folder|rename|move|trash|open|open-link|edit-link|edit-info|edit-status|edit-download|edit-download-link|edit-upload-session|edit-upload-chunk|edit-ensure-folder|edit-synced|edit-end|checkin|force-release|readonly-reapply))?$", path)
+    fm = re.search(r"/files(?:/(upload|replace|upload-session|upload-chunk|create-folder|ensure-folder|rename|move|trash|open|open-link|edit-link|edit-info|edit-status|edit-download|edit-download-link|edit-upload-session|edit-upload-chunk|edit-delta-begin|edit-delta-chunk|edit-delta-step|edit-ensure-folder|edit-synced|edit-end|checkin|force-release|readonly-reapply))?$", path)
     if fm and method in ("GET", "POST"):
         c = circle_of()
         if not c:
@@ -563,7 +563,9 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
                 "edit-info", "edit-status", "edit-download",
                 "edit-download-link",
                 "edit-upload-session",
-                "edit-upload-chunk", "edit-ensure-folder",
+                "edit-upload-chunk", "edit-delta-begin",
+                "edit-delta-chunk", "edit-delta-step",
+                "edit-ensure-folder",
                 "edit-synced", "edit-end"):
             token_ok = bool(drive_edit_mod._edit_session(
                 headers.get("x-edit-token", "")))
@@ -641,6 +643,16 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
                     return err[0], cors, err[1]
                 code, obj = drive_edit_mod.drive_upload_chunk(
                     c, query, body, entry.get("uid") or "")
+            elif action == "edit-delta-begin":
+                code, obj = drive_edit_mod.drive_edit_delta_begin(
+                    c, edit_token, payload)
+            elif action == "edit-delta-chunk":
+                # Raw changed-block bytes, like edit-upload-chunk.
+                code, obj = drive_edit_mod.drive_edit_delta_chunk(
+                    c, edit_token, query, body)
+            elif action == "edit-delta-step":
+                code, obj = drive_edit_mod.drive_edit_delta_step(
+                    c, edit_token, payload)
             elif action == "edit-ensure-folder":
                 code, obj = drive_edit_mod.drive_edit_ensure_folder(
                     c, edit_token, payload)

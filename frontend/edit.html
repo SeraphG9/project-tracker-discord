@@ -167,7 +167,7 @@ overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'�
 download:'ダウンロード',downloadOpened:'ブラウザでダウンロードを開始しました。端末のダウンロードフォルダにあるファイルを、手順2で選択します。',zipOpened:'ブラウザで編集ページを開きました。そちらでZIPをダウンロードして展開し、手順2でそのフォルダを選択します。',externalFailed:'ブラウザを自動で開けませんでした。下のリンクから開いてください。',externalWaiting:'ブラウザを開いています。開かない場合は、下のリンクから開いてください。',openInBrowser:'ブラウザで開く',copyLink:'リンクをコピー',copied:'コピーしました',copyFailed:'下のリンクを手でコピーしてください。',downloadSaved:'ダウンロードしました。端末のダウンロードフォルダにあるファイルを、手順2で選択します。',zipSaved:'ZIPをダウンロードしました。端末のダウンロードフォルダで展開し、手順2でそのフォルダを選択します。',close:'閉じる',ok:'はい',backLabel:'戻る',drop:'ファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きました。もう一度お試しください。',networkError:'通信に失敗しました。もう一度お試しください。',
 expires:'セッション期限',keepOpen:'編集が終わるまで、このページを開いたままにしてください。閉じてもチェックアウトは残りますが、自動反映は止まります。',
-direct:'直接送信',relay:'中継送信',
+direct:'直接送信',relay:'中継送信',delta:'差分送信',deltaServer:'サーバーで反映中',deltaSent:'差分だけ送信しました（%s / %s）',
 folderWrite:'保存先フォルダを選んで書き出す',folderWritten:'書き出しました。手順2で編集を行います。',
 folderMeta:'件のファイル',skipped:'書き出し対象外（100MB超またはGoogleドキュメント等）',
 newFile:'新規ファイルをDriveへ反映しました',newFolder:'新規フォルダをDriveへ反映しました',
@@ -184,7 +184,7 @@ overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Tak
 download:'Download',downloadOpened:'The download has started in your browser. Please select the file in your downloads folder in step 2.',zipOpened:'The edit page has opened in your browser. Please download and extract the ZIP there, then select the folder in step 2.',externalFailed:'Could not open the browser automatically. Open it from the link below.',externalWaiting:'Opening your browser. If it does not open, use the link below.',openInBrowser:'Open in Browser',copyLink:'Copy Link',copied:'Copied',copyFailed:'Copy the link below by hand.',downloadSaved:'The file has been downloaded. Please select the file in your downloads folder in step 2.',zipSaved:'The ZIP has been downloaded. Please extract it in your downloads folder and select the folder in step 2.',close:'Close',ok:'Yes',backLabel:'Back',drop:'Drop the file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Something went wrong on the server. Please try again.',networkError:'The connection failed. Please try again.',
 expires:'Session expires',keepOpen:'Please keep this page open until you finish editing. Closing it keeps the checkout, but automatic reflection stops.',
-direct:'direct',relay:'relayed',
+direct:'direct',relay:'relayed',delta:'delta',deltaServer:'applying on server',deltaSent:'Sent only the changed parts (%s of %s)',
 folderWrite:'Choose a Destination Folder and Write',folderWritten:'The folder has been written. Please edit it in step 2.',
 folderMeta:' files',skipped:'Not written out (over 100MB or a Google document)',
 newFile:'Reflected a new file to Drive',newFolder:'Reflected a new folder to Drive',
@@ -440,7 +440,7 @@ async function api(action,body){
     body:JSON.stringify(body||{})});
   const data=await res.json().catch(()=>({}));
   if(!res.ok){const e=new Error(errText(res.status,data.detail));
-    e.status=res.status;e.detail=data.detail||'';
+    e.status=res.status;e.detail=data.detail||'';e.code=data.error||'';
     e.reason=data.reason||'';throw e;}
   return data;
 }
@@ -468,7 +468,177 @@ function putChunk(url,blob,range,onProgress,headers){
     xhr.send(blob);
   });
 }
+// Delta reflection (2026-12-30): for files of 4MB or more,
+// hash fixed 256KB blocks of the last reflected content and
+// of the new save and send only the changed blocks; the
+// server reassembles against the Drive content and uploads
+// whole (the Drive API has no partial update). A delta is
+// only valid against its exact baseline: if Drive changed
+// first the server refuses (409 drive_changed) and the
+// existing overwrite prompt decides; if our baseline was
+// wrong (a file edited before it was dropped) the server
+// says delta_base_mismatch and we fall back to sending the
+// whole file. When most blocks changed, sending whole is
+// cheaper than the delta round trips, so that is what
+// happens. Baselines are hashes only, never content.
+const DELTA_MIN=4*1024*1024,DELTA_BLOCK=256*1024;
+let singleBaseline=null;
+function hexOf(buf){
+  return [...new Uint8Array(buf)]
+    .map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function hashBlocks(blob,assumed){
+  if(!blob||blob.size<DELTA_MIN||!window.crypto
+      ||!crypto.subtle)return null;
+  const count=Math.ceil(blob.size/DELTA_BLOCK),hashes=[];
+  for(let i=0;i<count;i+=8){
+    const batch=[];
+    for(let j=i;j<Math.min(i+8,count);j++)
+      batch.push(blob.slice(j*DELTA_BLOCK,
+        Math.min((j+1)*DELTA_BLOCK,blob.size))
+        .arrayBuffer()
+        .then(b=>crypto.subtle.digest('SHA-256',b)));
+    for(const d of await Promise.all(batch))hashes.push(hexOf(d));
+  }
+  const head=new TextEncoder()
+    .encode(blob.size+':'+DELTA_BLOCK+':');
+  const rootBuf=new Uint8Array(head.length+hashes.length*32);
+  rootBuf.set(head);
+  hashes.forEach((h,i)=>{
+    for(let k=0;k<32;k++)
+      rootBuf[head.length+i*32+k]
+        =parseInt(h.slice(k*2,k*2+2),16);
+  });
+  const root=hexOf(await crypto.subtle.digest('SHA-256',rootBuf));
+  return {blockSize:DELTA_BLOCK,size:blob.size,hashes,root,
+          assumed:!!assumed};
+}
+function baselinePromise(blob,assumed){
+  return hashBlocks(blob,assumed).catch(()=>null);
+}
+function deltaPlan(baseline,newHashes,fileSize){
+  const changed=[];let literal=0;
+  const blockLen=(size,i)=>
+    Math.max(0,Math.min(DELTA_BLOCK,size-i*DELTA_BLOCK));
+  for(let i=0;i<newHashes.hashes.length;i++){
+    const len=blockLen(fileSize,i);
+    if(i>=baseline.hashes.length
+        ||len!==blockLen(baseline.size,i)
+        ||newHashes.hashes[i]!==baseline.hashes[i]){
+      changed.push(i);literal+=len;
+    }
+  }
+  return {changed,literal};
+}
+async function uploadDelta(file,target,baseline,newHashes,plan){
+  const begin=await api('edit-delta-begin',{
+    file_id:target.file_id||'',path:target.path||'',
+    mime_type:target.mime||file.type||INFO.mime,
+    block_size:DELTA_BLOCK,base_size:baseline.size,
+    base_root:baseline.root,new_size:file.size,
+    new_root:newHashes.root,changed:plan.changed,
+    literal_bytes:plan.literal});
+  let result=null;
+  if(begin.already_applied){
+    result=begin.file||{};
+  }else{
+    const literalBlob=new Blob(plan.changed.map(i=>
+      file.slice(i*DELTA_BLOCK,
+        Math.min((i+1)*DELTA_BLOCK,file.size))));
+    let offset=begin.received||0;
+    const chunk=begin.chunk_size||4*1024*1024;
+    setProgress(offset,plan.literal,T.delta);
+    while(offset<plan.literal){
+      const end=Math.min(offset+chunk,plan.literal);
+      const res=await putChunk(
+        API+'/api/files/edit-delta-chunk?circle='
+        +encodeURIComponent(CIRCLE)+'&delta_id='
+        +encodeURIComponent(begin.delta_id)+'&offset='+offset,
+        literalBlob.slice(offset,end),null,
+        loaded=>setProgress(offset+loaded,plan.literal,T.delta),
+        {'X-Edit-Token':TOKEN});
+      let data={};try{data=JSON.parse(res.text||'{}');}catch(_){}
+      if(res.status!==200){
+        const err=new Error(errText(res.status,data.detail));
+        err.status=res.status;err.code=data.error||'';
+        throw err;
+      }
+      offset=data.received;
+      setProgress(offset,plan.literal,T.delta);
+    }
+    // One bounded server step at a time (download baseline,
+    // assemble, one upload chunk). Network failures and
+    // "step in progress" retry the same step: the server
+    // side is idempotent, and a completed delta is
+    // recognised on retry instead of looking like a
+    // conflict. Giving up here must not fall back to a
+    // whole upload, because the delta may already have
+    // landed; the next reflection retry resolves it.
+    let failures=0;
+    while(true){
+      let step;
+      try{
+        step=await api('edit-delta-step',
+          {delta_id:begin.delta_id});
+        failures=0;
+      }catch(e){
+        if(e.code==='delta_step_in_progress'
+            ||e.code==='delta_upload_retry'||!e.status){
+          if(++failures>60){e.deltaUnknown=true;throw e;}
+          await new Promise(r=>setTimeout(r,1000));
+          continue;
+        }
+        throw e;
+      }
+      if(step.done){result=step.file||{};break;}
+      if(step.phase==='uploading')
+        setProgress(step.upload_offset,file.size,T.deltaServer);
+      else setProgress(plan.literal,plan.literal,T.deltaServer);
+      await new Promise(r=>setTimeout(r,150));
+    }
+  }
+  await api('edit-synced',{version:result.version||'',
+    modifiedTime:result.modifiedTime||'',
+    file_id:result.id||target.file_id||'',
+    path:target.path||''}).catch(()=>{});
+  return result;
+}
+const DELTA_FALLBACK_CODES=new Set([
+  'delta_base_mismatch','delta_chunk_conflict','delta_invalid',
+  'delta_busy','delta_no_baseline','delta_not_found',
+  'delta_failed','delta_download_failed','delta_upload_failed',
+  'delta_too_large']);
 async function uploadFile(file,force,target){
+  target=target||{};
+  let baseline=null,newHashes=null;
+  if(!force&&target.baseline)baseline=await target.baseline;
+  if(!force&&baseline&&file.size>=DELTA_MIN){
+    newHashes=await baselinePromise(file,false);
+    if(newHashes){
+      const plan=deltaPlan(baseline,newHashes,file.size);
+      if(plan.literal<=file.size/2
+          &&(plan.changed.length||baseline.assumed)){
+        try{
+          const result=await uploadDelta(
+            file,target,baseline,newHashes,plan);
+          result.delta={literal:plan.literal,total:file.size};
+          result.newBaseline=newHashes;
+          return result;
+        }catch(e){
+          // Conflicts and unknown outcomes never fall back:
+          // a whole upload would silently overwrite the
+          // other change the conflict is about.
+          if(!DELTA_FALLBACK_CODES.has(e.code))throw e;
+        }
+      }
+    }
+  }
+  const result=await uploadFileFull(file,force,target);
+  result.newBaseline=file.size>=DELTA_MIN
+    ?(newHashes||await baselinePromise(file,false)):null;
+  return result;
+}
+async function uploadFileFull(file,force,target){
   target=target||{};
   const sess=await api('edit-upload-session',
     {size:file.size,mime_type:target.mime||file.type||INFO.mime,
@@ -533,8 +703,19 @@ async function reflect(file,force){
   if(syncing||ended||cancelling)return false;
   syncing=true;log(T.syncing);
   try{
-    await uploadFile(file,force);
+    if(!singleBaseline){
+      if(blobCache)singleBaseline=baselinePromise(blobCache,false);
+      else if(INFO&&INFO.kind!=='folder'&&file.size===INFO.size)
+        singleBaseline=baselinePromise(file,true);
+    }
+    const result=await uploadFile(file,force,
+      {baseline:singleBaseline});
+    if(result.newBaseline!==undefined)
+      singleBaseline=result.newBaseline;
     reflectFailed=false;log(T.synced);
+    if(result.delta)log(T.deltaSent
+      .replace('%s',fmtSize(result.delta.literal))
+      .replace('%s',fmtSize(result.delta.total)));
     if(handle){
       const after=await handle.getFile();
       localModified=after.lastModified;localSize=after.size;pending=null;
@@ -761,13 +942,19 @@ async function runUploadQueue(){
     try{
       const result=await uploadFile(job.file,job.force,
         {file_id:job.fileId||'',path:job.path,
+         baseline:job.baseline||null,
          mime:job.file.type||'application/octet-stream'});
       failedPaths.delete(job.path);
       baseline.set(job.path,{size:job.file.size,
         mtime:job.file.lastModified,
+        delta:result.newBaseline!==undefined
+          ?result.newBaseline:(job.baseline||null),
         fileId:result.id||job.fileId||''});
       deletedNoted.delete(job.path);
-      log((job.fileId?T.synced:T.newFile)+': '+job.path);
+      log((job.fileId?T.synced:T.newFile)+': '+job.path
+        +(result.delta?' ('+T.deltaSent
+          .replace('%s',fmtSize(result.delta.literal))
+          .replace('%s',fmtSize(result.delta.total))+')':''));
     }catch(e){
       if(e.status===409){
         queueFailed++;failedPaths.add(job.path);
@@ -815,6 +1002,7 @@ async function scanFolderOnce(){
       pendingStable.delete(rel);
       if(uploadQueue.some(j=>j.path===rel))continue;
       queueUpload({path:rel,file,
+        baseline:base?base.delta||null:null,
         fileId:base?base.fileId:'',force:false});
     }
     for(const rel of baseline.keys()){
@@ -850,11 +1038,13 @@ async function writeFolderOut(){
   const total=writable.reduce((a,f)=>a+Number(f.size||0),0);
   let doneBytes=0,doneCount=0;
   const byPath=new Map(writable.map(f=>[f.path,f]));
+  const writtenDelta=new Map();
   let index=0;
   async function worker(){
     while(index<writable.length){
       const f=writable[index++];
       const blob=await fetchFileBlob(f.id);
+      writtenDelta.set(f.path,baselinePromise(blob,false));
       const segments=f.path.split('/');
       const dir=await dirForPath(
         dirRoot,segments.slice(0,-1),true);
@@ -875,6 +1065,7 @@ async function writeFolderOut(){
   for(const [rel,file] of found){
     const src=byPath.get(rel);
     baseline.set(rel,{size:file.size,mtime:file.lastModified,
+      delta:writtenDelta.get(rel)||null,
       fileId:src?src.id:''});
   }
   folderWritten=true;
@@ -949,7 +1140,11 @@ async function reflectDropped(items){
   for(const item of items){
     if(isTempName(item.path.split('/').pop()))continue;
     const src=byPath.get(item.path);
+    const known=baseline.get(item.path);
     queueUpload({path:item.path,file:item.file,
+      baseline:(known&&known.delta)||(src
+        &&Number(src.size)===item.file.size
+        ?baselinePromise(item.file,true):null),
       fileId:src?src.id:'',force:false});
   }
 }
@@ -1003,9 +1198,10 @@ async function watchDroppedFolder(dirHandle){
     const src=byPath.get(rel);
     if(src&&Number(src.size)===file.size){
       baseline.set(rel,{size:file.size,
-        mtime:file.lastModified,fileId:src.id});
+        mtime:file.lastModified,fileId:src.id,
+        delta:baselinePromise(file,true)});
     }else{
-      baseline.set(rel,{size:-1,mtime:-1,
+      baseline.set(rel,{size:-1,mtime:-1,delta:null,
         fileId:src?src.id:''});
       pendingStable.set(rel,file.size+':'+file.lastModified);
     }
@@ -1155,6 +1351,7 @@ async function init(){
           btn.disabled=false;logFailure(e);return;
         }
         const blob=await fetchBlob();
+        singleBaseline=baselinePromise(blob,false);
         const w=await handle.createWritable();
         await w.write(blob);await w.close();
         const written=await handle.getFile();
@@ -1202,6 +1399,10 @@ async function init(){
         try{
           const file=await dropped.getFile();
           handle=dropped;
+          if(blobCache)
+            singleBaseline=baselinePromise(blobCache,false);
+          else if(file.size===INFO.size)
+            singleBaseline=baselinePromise(file,true);
           localModified=file.lastModified;localSize=file.size;
           pending=null;
           log(T.dropWatch);log(T.watching);

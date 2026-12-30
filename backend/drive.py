@@ -355,7 +355,8 @@ def _drive_request(method, path, params=None, body=None,
         return 502, {"error": "drive_failed", "detail": str(e)[:300]}
 
 _DRIVE_FIELDS = ("id,name,mimeType,size,modifiedTime,version,parents,driveId,"
-                 "webViewLink,capabilities(canEdit,canTrash,canRename)")
+                 "md5Checksum,webViewLink,"
+                 "capabilities(canEdit,canTrash,canRename)")
 
 def _drive_get(file_id):
     return _drive_request(

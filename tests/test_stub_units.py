@@ -748,5 +748,268 @@ check("invite retried after short guard",
           "https://discord.gg/newcode"))
 
 
+
+# Delta reflection (2026-12-30): only changed blocks travel
+# from the device; the server reassembles against the Drive
+# content. Conflicts must never apply a delta: Drive changed
+# first -> 409 drive_changed; wrong device baseline -> 409
+# delta_base_mismatch (page falls back to a whole upload);
+# a retry after a lost response -> already_applied.
+import hashlib as _hashlib, io as _io
+import drive as _drive2
+drive_edit._edit_session = lambda tok: drive_edit._edit_sessions_locked(
+    lambda s: s.get(drive_edit._edit_token_key(tok)))
+code, _, obj = app.handle(
+    "POST", "/api/project-tracker/api/files/edit-delta-begin",
+    {"circle": ["111111111111111111"]},
+    {"x-edit-token": "bogus"}, b"{}")
+check("edit-delta-begin route", code == 401)
+_BLK = 65536
+def _root(data):
+    hashes = [_hashlib.sha256(data[i:i + _BLK]).digest()
+              for i in range(0, len(data), _BLK)]
+    return drive_edit._delta_root(len(data), _BLK, hashes)
+_base = b"A" * _BLK + b"B" * _BLK + b"C" * 1000
+_new = b"A" * _BLK + b"X" * _BLK + b"C" * 1000 + b"D" * 500
+_current = {"id": "file1", "name": "big.blend",
+            "mimeType": "application/octet-stream",
+            "size": str(len(_base)), "version": "1",
+            "modifiedTime": "t1",
+            "md5Checksum": _hashlib.md5(_base).hexdigest(),
+            "parents": ["root1"], "driveId": "root1"}
+_drive_content = {"data": _base}
+_upload_calls = []
+def _fake_in_root(circle, file_id):
+    return True, dict(_current)
+def _fake_delta_upload_session(circle, fields, origin="", uid=""):
+    _upload_calls.append(dict(fields))
+    if fields.get("expected_version") \
+            and fields["expected_version"] != _current["version"]:
+        return 409, {"error": "drive file changed"}
+    # Read-only lift bumps the version, like Drive.
+    _current["version"] = str(int(_current["version"]) + 1)
+    return 200, {"upload_url": "https://upload.example/session",
+                 "upload_id": "up1"}
+class _FakeResp:
+    def __init__(self, status, body=b"", headers=None):
+        self.status = status
+        self._body = _io.BytesIO(body)
+        self.headers = headers or {}
+    def read(self, n=-1):
+        return self._body.read(n)
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+_received = {"data": bytearray(), "end": 0}
+_downloads = {"n": 0}
+def _fake_urlopen(req, timeout=None):
+    url = req.full_url if hasattr(req, "full_url") else str(req)
+    if "alt=media" in url:
+        _downloads["n"] += 1
+        return _FakeResp(200, _drive_content["data"])
+    rng = req.headers.get("Content-range") or \
+        req.headers.get("Content-Range") or ""
+    size = int(rng.rsplit("/", 1)[1])
+    if rng.startswith("bytes */"):
+        if _received["end"] >= size:
+            return _FakeResp(200, json.dumps(
+                {"id": "file1", "version": _current["version"]}).encode())
+        return _FakeResp(308, b"", {"Range": "bytes=0-%d"
+                                    % (_received["end"] - 1)})
+    start = int(rng.split(" ")[1].split("-")[0])
+    data = req.data or b""
+    buf = _received["data"]
+    if len(buf) < start + len(data):
+        buf.extend(b"\0" * (start + len(data) - len(buf)))
+    buf[start:start + len(data)] = data
+    _received["end"] = max(_received["end"], start + len(data))
+    if _received["end"] < size:
+        return _FakeResp(308, b"", {"Range": "bytes=0-%d"
+                                    % (_received["end"] - 1)})
+    _drive_content["data"] = bytes(buf[:size])
+    _current["version"] = str(int(_current["version"]) + 1)
+    _current["size"] = str(size)
+    _current["md5Checksum"] = _hashlib.md5(
+        _drive_content["data"]).hexdigest()
+    return _FakeResp(200, json.dumps(
+        {"id": "file1", "version": _current["version"],
+         "modifiedTime": "t2", "size": str(size)}).encode())
+_orig_in_root = _drive2._drive_in_root
+_orig_check_lock = _drive2._check_lock
+_orig_token = _drive2._drive_access_token
+_orig_sess = _drive2.drive_upload_session
+_orig_ensure = drive_edit._ensure_session_lock
+_orig_urlopen = drive_edit.urllib.request.urlopen
+_drive2._drive_in_root = _fake_in_root
+_drive2._check_lock = lambda *a, **k: None
+_drive2._drive_access_token = lambda: "token"
+_drive2.drive_upload_session = _fake_delta_upload_session
+drive_edit._ensure_session_lock = lambda circle, entry: ({}, None)
+drive_edit.urllib.request.urlopen = _fake_urlopen
+def _set_session(expected_version, expected_modified="t1"):
+    drive_edit._edit_sessions_locked(lambda s: s.__setitem__(
+        drive_edit._edit_token_key("delta-token"),
+        {"circle": slug, "kind": "file", "file_id": "file1",
+         "uid": "u1", "exp": int(_time.time()) + 3600,
+         "expected_version": expected_version,
+         "expected_modified": expected_modified,
+         "name": "big.blend",
+         "mime": "application/octet-stream"}))
+def _manifest(base, new, changed):
+    return {"block_size": _BLK, "base_size": len(base),
+            "base_root": _root(base), "new_size": len(new),
+            "new_root": _root(new), "changed": changed,
+            "literal_bytes": sum(
+                drive_edit._delta_block_len(len(new), _BLK, i)
+                for i in changed),
+            "mime_type": "application/octet-stream"}
+def _literals(new, changed):
+    return b"".join(new[i * _BLK:(i + 1) * _BLK] for i in changed)
+try:
+    _set_session("1")
+    _man = _manifest(_base, _new, [1, 2])
+    code, _beg = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _man)
+    check("delta begin", code == 200 and _beg["phase"] == "receiving"
+          and _beg["literal_bytes"] == _BLK + 1500)
+    _did = _beg["delta_id"]
+    _lit = _literals(_new, [1, 2])
+    code, _r = drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did], "offset": ["0"]}, _lit[:1000])
+    check("delta chunk partial", code == 200
+          and _r["received"] == 1000)
+    code, _r = drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did], "offset": ["0"]}, _lit[:1000])
+    check("delta chunk resend idempotent", code == 200
+          and _r["received"] == 1000)
+    code, _r = drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did], "offset": ["0"]}, b"Z" * 1000)
+    check("delta chunk splice refused", code == 409
+          and _r["error"] == "delta_chunk_conflict")
+    code, _r = drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did], "offset": ["1000"]}, _lit[1000:])
+    check("delta chunk complete", code == 200 and _r["done"])
+    _step = {}
+    for _ in range(10):
+        code, _step = drive_edit.drive_edit_delta_step(
+            slug, "delta-token", {"delta_id": _did})
+        if _step.get("done"):
+            break
+    check("delta applied whole content",
+          code == 200 and _step.get("done")
+          and _drive_content["data"] == _new)
+    check("delta uploaded via one session",
+          len(_upload_calls) == 1
+          and _upload_calls[0]["size"] == len(_new))
+    # Retry after a lost response: already applied, not a
+    # conflict with someone else's change.
+    drive_edit.drive_edit_synced(
+        slug, "delta-token",
+        {"version": _step["file"]["version"],
+         "modifiedTime": "t2", "file_id": "file1"})
+    code, _beg2 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _man)
+    check("delta retry already applied",
+          code == 200 and _beg2.get("already_applied") is True)
+    # Second save reuses the retained baseline copy: no
+    # server-side baseline download leg.
+    _set_session(_current["version"], "t2")
+    _new2 = b"A" * _BLK + b"Y" * _BLK + b"C" * 1000 + b"D" * 500
+    _dl_before = _downloads["n"]
+    _received["data"] = bytearray(); _received["end"] = 0
+    code, _beg5 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _manifest(_new, _new2, [1]))
+    _did5 = _beg5["delta_id"]
+    drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did5], "offset": ["0"]},
+        _literals(_new2, [1]))
+    _step = {}
+    for _ in range(10):
+        code, _step = drive_edit.drive_edit_delta_step(
+            slug, "delta-token", {"delta_id": _did5})
+        if _step.get("done"):
+            break
+    check("delta second save uses retained baseline",
+          code == 200 and _step.get("done")
+          and _drive_content["data"] == _new2
+          and _downloads["n"] == _dl_before)
+    # Drive changed first: refuse, apply nothing.
+    _set_session("1")
+    _before = _drive_content["data"]
+    _new2 = b"A" * _BLK + b"Y" * _BLK + b"C" * 1000
+    code, _r = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _manifest(_base, _new2, [1]))
+    check("delta conflict at begin", code == 409
+          and _r["error"] == "drive_changed"
+          and _drive_content["data"] == _before)
+    # Wrong device baseline, version still matching: the page
+    # falls back to a whole upload.
+    _current["version"] = "10"
+    _current["size"] = str(len(_base))
+    _drive_content["data"] = _base
+    _current["md5Checksum"] = _hashlib.md5(_base).hexdigest()
+    _set_session("10")
+    _wrong = b"Q" * len(_base)
+    _man_wrong = _manifest(_wrong, _new, [0, 1, 2])
+    code, _beg3 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _man_wrong)
+    _did3 = _beg3["delta_id"]
+    drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did3], "offset": ["0"]},
+        _literals(_new, [0, 1, 2]))
+    code, _r = drive_edit.drive_edit_delta_step(
+        slug, "delta-token", {"delta_id": _did3})
+    check("delta base mismatch falls back", code == 409
+          and _r["error"] == "delta_base_mismatch"
+          and _drive_content["data"] == _base)
+    # Changed between assembly and final upload: refuse
+    # before read-only is lifted.
+    _set_session("10")
+    code, _beg4 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _manifest(_base, _new, [1, 2]))
+    _did4 = _beg4["delta_id"]
+    drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did4], "offset": ["0"]}, _lit)
+    drive_edit.drive_edit_delta_step(
+        slug, "delta-token", {"delta_id": _did4})  # download
+    drive_edit.drive_edit_delta_step(
+        slug, "delta-token", {"delta_id": _did4})  # assemble
+    _calls_before = len(_upload_calls)
+    _current["version"] = "777"
+    code, _r = drive_edit.drive_edit_delta_step(
+        slug, "delta-token", {"delta_id": _did4})
+    check("delta conflict before upload", code == 409
+          and _r["error"] == "drive_changed"
+          and len(_upload_calls) == _calls_before
+          and _drive_content["data"] == _base)
+finally:
+    _drive2._drive_in_root = _orig_in_root
+    _drive2._check_lock = _orig_check_lock
+    _drive2._drive_access_token = _orig_token
+    _drive2.drive_upload_session = _orig_sess
+    drive_edit._ensure_session_lock = _orig_ensure
+    drive_edit.urllib.request.urlopen = _orig_urlopen
+check("delta frontend wiring",
+      "edit-delta-begin" in _edit_html
+      and "edit-delta-chunk" in _edit_html
+      and "edit-delta-step" in _edit_html
+      and "DELTA_MIN=4*1024*1024" in _edit_html
+      and "baselinePromise" in _edit_html
+      and "'delta_base_mismatch'" in _edit_html
+      and "drive_changed" not in _edit_html.split(
+          "DELTA_FALLBACK_CODES")[1].split("]);")[0])
+check("delta help wording",
+      "変わった部分だけを送信します" in _ticket_js
+      and "only the changed parts" in _ticket_js
+      and "差分を適用せず" in _ticket_js)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
