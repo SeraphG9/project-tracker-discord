@@ -4,6 +4,7 @@ function render(){
   $('#langLabel').textContent=LANG==='ja'?'English':'日本語';
   updateNavBtns();
   $('#circleName').textContent=LANG==='en'?(DATA.circle_name.name_en||DATA.circle_name.name):DATA.circle_name.name;
+  renderCircleSwitch();
   const logoEl=$('#circleLogo');
   if(logoEl){
     if(DATA.logo&&DATA.logo.updated_at){
@@ -38,6 +39,117 @@ function render(){
   ${body}`;
   const tlSc=document.querySelector('.tl-scroll');
   if(tlSc) tlSc.scrollLeft=TL_SCROLL_LEFT;
+}
+// Circle switcher (2026-12-30 user instruction): only a
+// launch with no server context (DM / My Apps) may switch
+// circles; a server launch stays fixed to its server. The
+// header circle name keeps its exact look either way --
+// when switching is possible it only gains a pointer, and
+// clicking it opens the dropdown. The list comes from
+// /circles, which returns only registered circles the
+// logged-in person belongs to, and every circle request
+// re-checks membership server-side, so a circle the person
+// is not in can never be opened from here.
+let MY_CIRCLES=null,_myCirclesFor='',_myCirclesBusy=false;
+function circleMenuEntries(){
+  const entries=Object.assign({},MY_CIRCLES||{});
+  if(CIRCLE&&DATA&&DATA.circle_name&&!entries[CIRCLE])
+    entries[CIRCLE]={name:DATA.circle_name.name,
+      name_en:DATA.circle_name.name_en};
+  return entries;
+}
+async function loadMyCircles(){
+  if(!CIRCLE_SWITCHABLE||_myCirclesBusy) return;
+  const who=(AUTH&&AUTH.authenticated)
+    ?String(AUTH.discord_id||''):'' ;
+  if(!who||_myCirclesFor===who) return;
+  _myCirclesBusy=true;
+  try{
+    const res=await fetch(API_BASE+'/circles',
+      {credentials:'include'});
+    if(res.ok){
+      MY_CIRCLES=(await res.json()).circles||{};
+      _myCirclesFor=who;
+    }
+  }catch(e){}finally{_myCirclesBusy=false;}
+  renderCircleSwitch();
+}
+function buildCircleMenu(){
+  const menu=$('#circleMenu'); if(!menu) return;
+  const entries=circleMenuEntries();
+  menu.innerHTML=Object.entries(entries).map(([gid,info])=>{
+    const name=LANG==='en'?(info.name_en||info.name):info.name;
+    const cur=String(gid)===String(CIRCLE);
+    return `<button type="button" role="option" data-gid="${esc(gid)}" aria-selected="${cur}"><span>${esc(name||gid)}</span>${cur?`<span class="cur">${esc(T[LANG].currentCircle)}</span>`:''}</button>`;
+  }).join('');
+  menu.querySelectorAll('button').forEach(btn=>{
+    btn.onclick=()=>switchCircle(btn.dataset.gid);});
+}
+function closeCircleMenu(){
+  const menu=$('#circleMenu'), el=$('#circleName');
+  if(menu) menu.hidden=true;
+  if(el) el.removeAttribute('aria-expanded');
+}
+function toggleCircleMenu(){
+  const menu=$('#circleMenu'), el=$('#circleName');
+  if(!menu||!el||!el.classList.contains('switchable')) return;
+  if(menu.hidden){
+    buildCircleMenu();
+    menu.hidden=false;
+    el.setAttribute('aria-expanded','true');
+  }else closeCircleMenu();
+}
+function renderCircleSwitch(){
+  const el=$('#circleName'); if(!el) return;
+  if(CIRCLE_SWITCHABLE) loadMyCircles();
+  const on=!!(CIRCLE_SWITCHABLE
+    &&Object.keys(circleMenuEntries()).length>1);
+  el.classList.toggle('switchable',on);
+  if(on){
+    el.setAttribute('role','button');
+    el.setAttribute('tabindex','0');
+    el.setAttribute('aria-haspopup','listbox');
+    el.title=T[LANG].switchCircle;
+    const menu=$('#circleMenu');
+    if(menu&&!menu.hidden) buildCircleMenu();
+  }else{
+    el.removeAttribute('role');
+    el.removeAttribute('tabindex');
+    el.removeAttribute('aria-haspopup');
+    el.removeAttribute('title');
+    closeCircleMenu();
+  }
+}
+async function switchCircle(gid){
+  closeCircleMenu();
+  if(!gid||String(gid)===String(CIRCLE)) return;
+  if(!await confirmDiscard()) return;
+  const u=new URL(location.href);
+  u.searchParams.set('circle',gid);
+  u.searchParams.set('launch_choice','1');
+  u.searchParams.delete('custom_id');
+  u.searchParams.delete('guild_id');
+  u.searchParams.delete('server_launch');
+  // Same scope/page in the other circle; ticket and file
+  // path IDs belong to this circle, so they do not carry.
+  u.hash=(SCOPE==='files'||SCOPE==='admin')
+    ?SCOPE:SCOPE+'/'+PAGE;
+  location.href=u.toString();
+}
+const _circleNameEl=$('#circleName');
+if(_circleNameEl){
+  _circleNameEl.addEventListener('click',toggleCircleMenu);
+  _circleNameEl.addEventListener('keydown',ev=>{
+    if(ev.key==='Enter'||ev.key===' '){
+      ev.preventDefault();toggleCircleMenu();
+    }else if(ev.key==='Escape') closeCircleMenu();
+  });
+  document.addEventListener('click',ev=>{
+    if(!ev.target.closest||!ev.target.closest('.circle-wrap'))
+      closeCircleMenu();
+  });
+  document.addEventListener('keydown',ev=>{
+    if(ev.key==='Escape') closeCircleMenu();});
 }
 window.addEventListener('hashchange',()=>{
   const [scope,page,ticketId,commentNum,filePath]=routeFromHash();
@@ -115,6 +227,10 @@ async function applyLaunchDest(guildId,dest){
     u.searchParams.set('launch_choice','1');
     u.searchParams.delete('custom_id');
     u.searchParams.delete('guild_id');
+    // A server launch stays fixed even though this reload
+    // drops guild_id; a DM/My Apps launch may switch.
+    if(CIRCLE_SWITCHABLE) u.searchParams.delete('server_launch');
+    else u.searchParams.set('server_launch','1');
     u.hash=destHash(dest);
     location.href=u.toString();
     return;
@@ -222,6 +338,7 @@ function openLaunchChoice(guildId,dest){
   u.searchParams.set('launch_choice','1');
   u.searchParams.delete('custom_id');
   u.searchParams.delete('guild_id');
+  u.searchParams.delete('server_launch');
   u.hash=destHash(dest);
   location.href=u.toString();
 }
@@ -392,6 +509,7 @@ function showCirclePicker(resolved){
       const sdk=await ensureDiscordSdk(6000);
       if(sdk&&_digits(String(sdk.guildId||''))){
         circle=String(sdk.guildId);CIRCLE=circle;
+        CIRCLE_SWITCHABLE=false;
         NO_WAITING=noWaitingFor(CIRCLE);
       }
     }catch(e){}
@@ -479,6 +597,17 @@ function showCirclePicker(resolved){
     const u=new URL(location.href);u.searchParams.set('lang',LANG);try{history.replaceState(null,'',u);}catch(e){}render();};
   render();
   tryOpenHashTicket();
+  // A server launch whose URL lost guild_id is still a
+  // server launch: the SDK knows the launch guild (null
+  // for DM / My Apps), so fix the circle once it answers.
+  if(CIRCLE_SWITCHABLE&&params.has('frame_id')){
+    ensureDiscordSdk(6000).then(sdk=>{
+      if(sdk&&_digits(String(sdk.guildId||''))){
+        CIRCLE_SWITCHABLE=false;
+        renderCircleSwitch();
+      }
+    }).catch(()=>{});
+  }
   // Behind the first paint, in parallel: Activity auth (when the
   // session is missing/stale) and the Bnder/Discord refresh.
   // Editing and My Work appear as soon as auth lands; the banner

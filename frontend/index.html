@@ -30,6 +30,23 @@ header{border-bottom:2px solid var(--ink);padding:14px 20px 10px;
 header h1{font-family:var(--mono);font-size:13px;font-weight:400;
   letter-spacing:.14em;text-transform:uppercase;margin:0;color:var(--muted)}
 header .circle{font-family:var(--serif);font-size:22px;font-weight:600}
+/* Circle switcher (DM / My Apps launch only): the circle
+   name keeps its exact look; it only gains a pointer and
+   opens this menu when clicked. Server launches never get
+   the switchable class, so the name stays a plain label. */
+header .circle-wrap{position:relative;display:inline-block}
+header .circle.switchable{cursor:pointer}
+header .circle-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:20;
+  min-width:220px;background:var(--surface,#fffdf8);
+  border:1px solid var(--rule);box-shadow:0 8px 24px rgba(0,0,0,.14);
+  padding:4px;display:flex;flex-direction:column}
+header .circle-menu[hidden]{display:none}
+header .circle-menu button{background:none;border:none;font:inherit;
+  font-size:14px;color:var(--ink);text-align:left;cursor:pointer;
+  padding:8px 10px;display:flex;justify-content:space-between;gap:16px}
+header .circle-menu button:hover{background:var(--hover,#f6f1e6)}
+header .circle-menu button[aria-selected="true"]{font-weight:600}
+header .circle-menu .cur{color:var(--muted);font-size:12px}
 header .circle-logo{height:36px;max-width:180px;object-fit:contain;vertical-align:-10px}
 header label{font-size:12px;color:var(--muted)}
 select{font:inherit;font-size:13px;color:var(--ink);background:transparent;
@@ -812,7 +829,7 @@ dialog#detail:has(.ticket-form) .comment{
   .ticket-form .sub-field .project-editor{margin-left:102px}
 }
 </style></head><body>
-<header><h1>project-tracker</h1><img id="circleLogo" class="circle-logo" alt="" hidden><span class="circle" id="circleName"></span>
+<header><h1>project-tracker</h1><img id="circleLogo" class="circle-logo" alt="" hidden><span class="circle-wrap"><span class="circle" id="circleName"></span><span class="circle-menu" id="circleMenu" role="listbox" hidden></span></span>
 <button id="langBtn" type="button" data-tip="Language / 言語" aria-label="Language / 言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.9 5.7 3.9 9S14.5 18.4 12 21c-2.5-2.6-3.9-5.7-3.9-9S9.5 5.6 12 3z"/></svg><span id="langLabel">English</span></button>
 <button id="backBtn" class="headbtn" type="button" onclick="goBack()" disabled>← 戻る</button>
 <button id="reloadBtn" class="headbtn" type="button" onclick="reloadApp()">↻ 再読み込み</button>

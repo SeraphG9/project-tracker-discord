@@ -88,6 +88,21 @@ let CIRCLE = IN_DISCORD
      || _digits(params.get('circle')))
   : (_digits(params.get('circle')) || _digits(params.get('guild_id'))
      || _customGuild);
+// Circle switching (2026-12-30 user instruction): a launch
+// from inside a server (guild_id on the URL, or the SDK's
+// launch guild resolved at startup) stays fixed to that
+// server. A launch with no server context -- from a DM or
+// from My Apps -- may switch between the registered circles
+// the person belongs to; the header circle name then acts
+// as a dropdown. server_launch marks a reload that came
+// from a server launch but lost guild_id on the way (a
+// button press destination in another circle), so it stays
+// fixed too. Membership itself is enforced server-side on
+// every request; this only decides whether the switcher
+// is offered.
+let CIRCLE_SWITCHABLE = IN_DISCORD
+  && !_digits(params.get('guild_id'))
+  && !params.get('server_launch');
 // Deployment-specific values live in config.js (loaded before
 // this file; see config.js for the fields). Code is shared
 // between deployments; only config.js differs.

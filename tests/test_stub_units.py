@@ -105,6 +105,30 @@ _main_js = open(os.path.join(
 check("open activity polls press destination",
       "pollLaunchDestination" in _main_js
       and "d.source==='press'" in _main_js)
+# Circle switching (2026-12-30 user instruction): only a
+# launch with no server context (DM / My Apps) may switch;
+# a server launch (guild_id, SDK launch guild, or the
+# server_launch reload marker) stays fixed. The header
+# circle name keeps its look and only opens a dropdown
+# when clicked; the list is /circles (member circles only).
+_app_js_sw = open(os.path.join(
+    os.path.dirname(__file__), "..", "frontend",
+    "app.js"), encoding="utf-8").read()
+_index_sw = open(os.path.join(
+    os.path.dirname(__file__), "..", "frontend",
+    "index.html"), encoding="utf-8").read()
+check("circle switch only without server context",
+      "let CIRCLE_SWITCHABLE = IN_DISCORD" in _app_js_sw
+      and "!_digits(params.get('guild_id'))" in _app_js_sw
+      and "!params.get('server_launch')" in _app_js_sw
+      and "CIRCLE_SWITCHABLE=false" in _main_js
+      and "u.searchParams.set('server_launch','1')" in _main_js)
+check("circle name dropdown keeps its look",
+      'id="circleMenu"' in _index_sw
+      and "header .circle.switchable{cursor:pointer}" in _index_sw
+      and "function toggleCircleMenu()" in _main_js
+      and "API_BASE+'/circles'" in _main_js
+      and "function switchCircle(gid)" in _main_js)
 # Share-link clicks: a raw activities link clicked while the
 # Activity is open records nothing, so share links carry a
 # signed token; the public page records the click and the
