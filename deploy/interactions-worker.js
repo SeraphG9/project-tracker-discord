@@ -335,6 +335,6 @@ export default {
       }
       return json({ type: 12 });
     }
-    return json({ type: 4, data: { content: "project-tracker", flags: 64 } });
+    return json({ type: 4, data: { content: "Project Tracker", flags: 64 } });
   },
 };

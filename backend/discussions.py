@@ -339,7 +339,7 @@ def discussion_create(circle, fields, actor_name=None, actor_id=None):
         content += "\n\n招待: " + " ".join(mentions)
     if actor_name:
         content = (content + "\n\n" if content else "") \
-            + f"— {actor_name}（project-trackerから作成）"
+            + f"— {actor_name}（Project Trackerから作成）"
     allowed_mentions = {"users": invite_users,
                         "roles": invite_roles} if mentions else None
     code, channel = _discord_bot_get(f"/channels/{parent}")
@@ -437,7 +437,7 @@ def discussion_create(circle, fields, actor_name=None, actor_id=None):
                  "invited": added, "invite_failed": failed}
 
 _TOPIC_SIGNATURE = re.compile(
-    r"\n\n— .*（project-trackerから作成）$")
+    r"\n\n— .*（(?:project-tracker|Project Tracker)から作成）$")
 _TOPIC_INVITE_LINE = re.compile(
     r"\n\n招待: (?:<@!?\d+>|<@&\d+>)(?: (?:<@!?\d+>|<@&\d+>))*")
 

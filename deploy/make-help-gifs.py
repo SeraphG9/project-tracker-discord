@@ -954,7 +954,7 @@ def harness_html(lang):
     if lang != "ja":
         stub = en_text(stub)
     return (f"<!DOCTYPE html><html lang=\"{lang}\"><head><meta charset=\"utf-8\">"
-            "<title>project-tracker</title>" + style + "</head><body>" + body
+            "<title>Project Tracker</title>" + style + "</head><body>" + body
             + "<script>" + stub + "</script>"
             + "".join(f"<script src=\"{n}\"></script>" for n in JS_FILES)
             + "</body></html>")

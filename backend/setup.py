@@ -623,7 +623,7 @@ def discord_interactions(headers, body):
             except Exception:
                 pass
         return 200, {"type": 12}
-    return 200, {"type": 4, "data": {"content": "project-tracker",
+    return 200, {"type": 4, "data": {"content": "Project Tracker",
                                      "flags": 64}}
 
 __all__ = ['COMMAND_NAMES', 'SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_command_options', '_ed_add', '_ed_decode_point', '_ed_mul', '_interaction_seen', '_interactions_log', '_setup_find_pinned', '_ticket_share_url', '_verify_signed_interaction', 'allowed_origins', 'command_interaction', 'cors_headers', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'origin_allowed', 'run_setup', 'setup_interaction', 'setup_message_payload']
