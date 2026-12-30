@@ -883,19 +883,39 @@ async function closeDetail(force){
 // fallback now lives inside the open dialog, success is checked,
 // and if copying is impossible the link is shown selected for
 // manual copying instead of pretending it worked.
+// The topmost open dialog owns the top layer; copy helpers
+// must live inside it. The external-link fallback is
+// #confirmDlg, not #detail, so appending to #detail/body put
+// the textarea behind the modal and copy silently failed
+// (2026-12-30 user report: copy button did nothing).
+function topDialog(){
+  const open=document.querySelectorAll('dialog[open]');
+  return open.length?open[open.length-1]:null;
+}
 async function copyText(text,btn){
   let ok=false;
   try{await navigator.clipboard.writeText(text);ok=true;}
   catch(e){
-    const host=document.querySelector('dialog#detail[open]')||document.body;
-    const ta=document.createElement('textarea');ta.value=text;
-    ta.setAttribute('readonly','');
-    ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
-    host.appendChild(ta);ta.focus();ta.select();
-    ta.setSelectionRange(0,text.length);
-    try{ok=document.execCommand('copy');}catch(_){ok=false;}
-    ta.remove();
-    if(btn&&btn.focus)btn.focus({preventScroll:true});
+    const host=topDialog()||document.body;
+    // Reuse the fallback dialog's own field when it already
+    // holds this link: selecting it and copying is the path
+    // that works inside the modal.
+    const field=host.querySelector
+      ?host.querySelector('input.confirm-field'):null;
+    if(field&&field.value===text){
+      field.focus();field.select();
+      field.setSelectionRange(0,text.length);
+      try{ok=document.execCommand('copy');}catch(_){ok=false;}
+    }else{
+      const ta=document.createElement('textarea');ta.value=text;
+      ta.setAttribute('readonly','');
+      ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+      host.appendChild(ta);ta.focus();ta.select();
+      ta.setSelectionRange(0,text.length);
+      try{ok=document.execCommand('copy');}catch(_){ok=false;}
+      ta.remove();
+    }
+    if(ok&&btn&&btn.focus)btn.focus({preventScroll:true});
   }
   if(btn){
     const old=btn.textContent;
@@ -906,7 +926,14 @@ async function copyText(text,btn){
   return ok;
 }
 function showCopyFallback(text){
-  const host=document.querySelector('dialog#detail[open]')||document.body;
+  const host=topDialog()||document.body;
+  const field=host.querySelector
+    ?host.querySelector('input.confirm-field'):null;
+  if(field&&field.value===text){
+    field.focus();field.select();
+    field.setSelectionRange(0,text.length);
+    return;
+  }
   let box=host.querySelector('.copy-fallback');
   if(!box){
     box=document.createElement('p');box.className='copy-fallback';

@@ -235,6 +235,8 @@ check("edit pickers excluded in Activity",
 _main_js = open(os.path.join(os.path.dirname(__file__), "..",
                              "frontend", "main.js"),
                 encoding="utf-8").read()
+_ticket_js = open(os.path.join(os.path.dirname(__file__), "..",
+    "frontend", "ticket.js"), encoding="utf-8").read()
 _people_js = open(os.path.join(os.path.dirname(__file__), "..",
                                "frontend", "people.js"),
                   encoding="utf-8").read()
@@ -276,6 +278,19 @@ check("raw sdk error not shown",
       "showLinkFallback(url,\n      String" not in _edit_html
       and "showExternalLinkFallback(url,\n      String" not in _people_js
       and "$('confirmDetail').textContent='';" in _edit_html)
+
+# Copy-link button (2026-12-30): copy helpers must live in
+# the topmost open dialog (#confirmDlg for the external-link
+# fallback), not #detail/body behind the modal; the edit
+# page must fall back to copying its selected field and say
+# when copying failed instead of looking dead.
+check("copy inside top dialog, edit page fallback",
+      "function topDialog()" in _ticket_js
+      and "dialog#detail[open]" not in _ticket_js
+      and "input.confirm-field" in _ticket_js
+      and "document.execCommand('copy')" in _edit_html
+      and "T.copyFailed" in _edit_html
+      and "T.copied" in _edit_html)
 
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
