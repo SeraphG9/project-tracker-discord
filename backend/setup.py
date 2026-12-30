@@ -4,16 +4,54 @@ import discussions as discussions_mod
 import members as members_mod
 import reminders as reminders_mod
 
+def allowed_origins():
+    """Origins allowed to call the API with credentials.
+
+    FRONTEND_ORIGINS (comma-separated) is the documented setting;
+    CORS_ORIGIN is accepted as a legacy alias. The API's own
+    origin (from DISCORD_REDIRECT_URI, where edit.html lives)
+    and this app's Discord Activity origin are always allowed.
+    Anything else gets no CORS grant at all: echoing an arbitrary
+    Origin with credentials let any site act as a logged-in
+    member (2026-12-29 security review)."""
+    origins = set()
+    for name in ("FRONTEND_ORIGINS", "CORS_ORIGIN"):
+        for part in os.environ.get(name, "").split(","):
+            part = part.strip().rstrip("/")
+            if part:
+                origins.add(part)
+    redirect = os.environ.get("DISCORD_REDIRECT_URI", "").strip()
+    if redirect:
+        u = urlparse(redirect)
+        if u.scheme and u.netloc:
+            origins.add(f"{u.scheme}://{u.netloc}")
+    client_id = os.environ.get("DISCORD_CLIENT_ID", "").strip()
+    if client_id:
+        origins.add(f"https://{client_id}.discordsays.com")
+    return origins
+
+def origin_allowed(origin):
+    if not origin:
+        return False
+    origin = origin.strip().rstrip("/")
+    if origin in allowed_origins():
+        return True
+    u = urlparse(origin)
+    return u.scheme == "http" and u.hostname in (
+        "localhost", "127.0.0.1")
+
 def cors_headers(origin):
-    configured = os.environ.get("CORS_ORIGIN", "").strip()
-    # Credentialed fetch (session cookie) requires echoing a concrete
-    # origin; "*" cannot be used with credentials.
-    allow = configured or origin or "*"
-    return [("Access-Control-Allow-Origin", allow),
+    # Credentialed fetch (session cookie) requires echoing a
+    # concrete, allowlisted origin; "*" cannot be used with
+    # credentials, and echoing any origin defeats the cookie's
+    # protection entirely.
+    if not origin_allowed(origin):
+        return [("Vary", "Origin")]
+    return [("Access-Control-Allow-Origin", origin.strip().rstrip("/")),
             ("Access-Control-Allow-Credentials", "true"),
             ("Access-Control-Allow-Methods", "GET,POST,OPTIONS"),
             ("Access-Control-Allow-Headers",
-             "Content-Type, X-Edit-Token"),
+             "Content-Type, X-Edit-Token, X-PT-Session"),
             ("Vary", "Origin")]
 
 # --- Discord Interactions endpoint (Entry Point handler) ---
@@ -390,4 +428,4 @@ def discord_interactions(headers, body):
     return 200, {"type": 4, "data": {"content": "project-tracker",
                                      "flags": 64}}
 
-__all__ = ['SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_ed_add', '_ed_decode_point', '_ed_mul', '_interactions_log', '_setup_find_pinned', 'cors_headers', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'run_setup', 'setup_interaction', 'setup_message_payload']
+__all__ = ['SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_ed_add', '_ed_decode_point', '_ed_mul', '_interactions_log', '_setup_find_pinned', 'allowed_origins', 'cors_headers', 'origin_allowed', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'run_setup', 'setup_interaction', 'setup_message_payload']

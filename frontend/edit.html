@@ -289,11 +289,30 @@ function setIntro(short,detail){
  back.href=filesUrl();}
 const esc=s=>String(s??'').replace(/[&<>"]/g,
   c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let _lastLog={key:'',at:0,li:null};
 function log(msg,warn){
+  // The same failure repeating (a watched save retrying, a
+  // button pressed again) updates the top row's time instead
+  // of stacking identical rows every few seconds.
+  const key=(warn?'!':'')+msg, now=Date.now();
+  if(_lastLog.key===key&&now-_lastLog.at<60000&&_lastLog.li){
+    _lastLog.at=now;
+    _lastLog.li.textContent=
+      new Date().toLocaleTimeString()+'  '+msg;
+    return;
+  }
   const li=document.createElement('li');
   li.textContent=new Date().toLocaleTimeString()+'  '+msg;
   if(warn)li.className='warn';
   $('log').prepend(li);
+  _lastLog={key,at:now,li};
+}
+// One failure line: api() errors already read
+// "失敗しました（404）", so prefixing T.failed again gave
+// "失敗しました: 失敗しました（404）".
+function logFailure(e,where){
+  const msg=(e&&e.message)||String(e);
+  log(msg.startsWith(T.failed)?msg:T.failed+': '+msg,true);
 }
 const fmtSize=n=>{n=Number(n||0);
   if(n<1024)return n+' B';
@@ -317,7 +336,7 @@ async function api(action,body){
   return data;
 }
 let INFO=null,handle=null,blobCache=null,syncing=false,ended=false;
-let cancelling=false,reflectFailed=false;
+let cancelling=false,reflectFailed=false,reflectRetryAfter=0;
 let localModified=0,localSize=-1,pending=null;
 function setProgress(sent,total,via){
   const pct=total?Math.min(100,Math.floor(sent*100/total)):100;
@@ -414,6 +433,7 @@ async function reflect(file,force){
     return true;
   }catch(e){
     reflectFailed=true;
+    reflectRetryAfter=Date.now()+30000;
     if(e.status===401){sessionLost(e);return false;}
     if(e.status===409){
       log(T.conflict,true);
@@ -422,7 +442,7 @@ async function reflect(file,force){
       btn.onclick=async()=>{btn.remove();syncing=false;
         await reflect(file,true);};
       $('actions').appendChild(btn);
-    }else log(T.failed+': '+e.message,true);
+    }else logFailure(e);
     return false;
   }finally{syncing=false;}
 }
@@ -450,7 +470,8 @@ setInterval(async()=>{
 // size/mtime; wait for one stable reading (apps write in
 // pieces), then reflect.
 setInterval(async()=>{
-  if(!handle||syncing||ended||cancelling)return;
+  if(!handle||syncing||ended||cancelling
+      ||Date.now()<reflectRetryAfter)return;
   let file;try{file=await handle.getFile();}catch(e){return;}
   if(file.lastModified===localModified&&file.size===localSize){
     pending=null;return;}
@@ -551,7 +572,7 @@ function endButton(){
     catch(e){
       cancelling=false;
       btn.disabled=false;cancelBtn.disabled=false;
-      log((cancel?T.cancelFailed:T.failed+': '+e.message),true);
+      if(cancel)log(T.cancelFailed,true);else logFailure(e);
       return;
     }
     ended=true;
@@ -647,7 +668,9 @@ async function runUploadQueue(){
         $('actions').appendChild(btn);
       }else if(e.status===401){sessionLost(e);return;}
       else{queueFailed++;failedPaths.add(job.path);
-        log(T.failed+': '+job.path+' '+e.message,true);}
+        log(T.failed+': '+job.path+' '+
+          ((e.message||'').startsWith(T.failed)
+            ?e.message.slice(T.failed.length).trim():e.message),true);}
     }
   }
   queueRunning=false;
@@ -664,7 +687,9 @@ async function scanFolderOnce(){
         try{await api('edit-ensure-folder',{path:rel});
           log(T.newFolder+': '+rel);}
         catch(e){knownDirs.delete(rel);
-          log(T.failed+': '+rel+' '+e.message,true);}
+          log(T.failed+': '+rel+' '+
+          ((e.message||'').startsWith(T.failed)
+            ?e.message.slice(T.failed.length).trim():e.message),true);}
       }
     }
     for(const [rel,file] of found){
@@ -905,7 +930,7 @@ function initFolder(){
           setupFolderDrop();
           return;
         }
-        log(T.failed+': '+e.message,true);
+        logFailure(e);
       }
     };
     actions.appendChild(btn);
@@ -924,7 +949,7 @@ function initFolder(){
             +'&return_path='+encodeURIComponent(JSON.stringify(RETURN_PATH));
           if(await openExternal(url))log(T.zipOpened);
         }else await downloadFolderZip();
-      }catch(e){log(T.failed+': '+e.message,true);}
+      }catch(e){logFailure(e);}
       btn.disabled=false;
     };
     actions.appendChild(btn);
@@ -1009,7 +1034,7 @@ async function init(){
             setupSingleDrop();
             return;
           }
-          btn.disabled=false;log(T.failed+': '+e.message,true);return;
+          btn.disabled=false;logFailure(e);return;
         }
         const blob=await fetchBlob();
         const w=await handle.createWritable();
@@ -1017,7 +1042,7 @@ async function init(){
         const written=await handle.getFile();
         localModified=written.lastModified;localSize=written.size;
         btn.remove();log(T.written);log(T.watching);
-      }catch(e){btn.disabled=false;log(T.failed+': '+e.message,true);}
+      }catch(e){btn.disabled=false;logFailure(e);}
     };
     actions.appendChild(btn);
   }else setupSingleDrop();
@@ -1031,7 +1056,7 @@ async function init(){
           const data=await api('edit-download-link');
           if(await openExternal(data.url))log(T.downloadOpened);
         }else saveBlob(await fetchBlob(),INFO.name);
-      }catch(e){log(T.failed+': '+e.message,true);}
+      }catch(e){logFailure(e);}
       btn.disabled=false;
     };
     actions.appendChild(btn);

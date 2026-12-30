@@ -21,7 +21,7 @@ import sys
 import urllib.error
 import urllib.request
 
-CHANNEL_ID = sys.argv[1] if len(sys.argv) > 1 else "<channel_id>"
+CHANNEL_ID = sys.argv[1] if len(sys.argv) > 1 else "1586999884819734558"
 CUSTOM_ID_PREFIX = "launch-project-tracker"
 MESSAGE_CONTENT = (
     "# プロジェクト管理ツール『Project Tracker』\n"

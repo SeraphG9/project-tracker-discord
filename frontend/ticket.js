@@ -148,7 +148,7 @@ async function openDetail(id,commentNum){
   const where=[proj?proj.name:'',t.area||'',t.deliverable||''].filter(Boolean).join(' / ');
   openModal(`<div class="detail-head"><h2>${esc(titleOf(t))}</h2>
     <p class="meta">${where?esc(where)+' ・ ':''}${bnderTag(t)}
-    <button type="button" class="btn-small" onclick="copyTicketLink(this)">${T[LANG].copyLink}</button>
+    <button type="button" class="btn-small" onclick="copyTicketLink(this)">${T[LANG].shareLink||T[LANG].copyLink}</button>
     ${parentLabel(t)?'<br>'+parentLabel(t):''}</p></div>`
      +ticketForm(t,null,false,subtasksHtml(t))
     +`<section class="comments" id="comments"><h3>${T[LANG].comments}</h3>
@@ -214,7 +214,7 @@ const PAGE_HELP={
    ["board-tickets","チケットの操作：カードをクリックするとポップアップで見て編集できます。「+ チケットを作成」で新しいチケットを作れます（タイトル・開始日・終了日・プロジェクトが必須、担当は未定でも可）。カードの「完了」ボタンでその場で完了にできます。","Ticket Operations: click a card to view and edit it in a popup. New Ticket creates a ticket (title, start date, end date and project required; the assignee may stay unassigned). A card's Done button completes it on the spot."],
    ["board-drag","ドラッグ：カードを別の列へドラッグするとステータスが変わります。タスクを別のタスクに重ねると子チケットになります（親子はこのアプリ上だけの設定です）。","Dragging: drag a card to another column to change its status. Drop a task onto another task to make it a child (parent/child lives only in this app)."],
    ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (to Bnder where it is introduced). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
-   ["ticket-comment","コメント・リンク・削除：「リンクをコピー」でそのチケットを直接開くリンクをコピーできます。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクがコピーされます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。","Comments, Links, Deletion: Copy Link copies a link that opens the ticket directly. Comments are posted at the bottom of the popup; clicking a comment number copies a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."],
+   ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."],
   ]},
  waiting:{ja:{body:"誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。"},
   en:{body:"Things someone has been asked to take on, still awaiting their answer. This is its own item, not a board status. Until they agree, it is not their assignment or their delay. My Work shows only items addressed to you."},items:[
@@ -260,6 +260,560 @@ const PAGE_HELP={
 // (2026-12-28 user report). The GIF URL carries the build, so a
 // regenerated GIF is never shadowed by a cached older one under
 // the same file name (the dummy-shape GIFs reused these names).
+
+// Structured help (2026-12-29 user instruction): overview /
+// basic operations / advanced / limits & cautions /
+// troubleshooting, one point per bullet, limits never buried
+// inside a long sentence. Every page uses this structure at
+// the same granularity (files first, then the rest the same
+// day). Specs are preserved from the previous text --
+// reorganized, not shortened away. This constant is
+// hand-maintained in this file; deploy/make-help-gifs.py
+// regenerates only the PAGE_HELP table above and the GIFs.
+const HELP_STRUCTURED={
+ board:{
+  ja:[
+   ["概要",[
+     "未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。",
+     "遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。",
+     "「自分の作業」では自分の担当だけが出ます。",
+     "チケットの作成・編集はポップアップで行います。",
+     "Bnder連携時はBnderへ反映され、未導入時はこのアプリに保存されます。",
+   ],null],
+   ["基本操作：絞り込み",[
+     "プロジェクト・セクション・メンバーのドロップダウンで絞れます。",
+     "期間の絞り込みは、すべて・遅れあり・期間中・7日以内・期限不明・担当未定です。",
+     "「フィルタをクリア」でまとめて解除できます。",
+   ],"board-filter"],
+   ["基本操作：チケットの操作",[
+     "カードをクリックするとポップアップで見て編集できます。",
+     "「+ チケットを作成」で新しいチケットを作れます。",
+     "カードの「完了」ボタンでその場で完了にできます。",
+   ],"board-tickets"],
+   ["基本操作：ドラッグ",[
+     "カードを別の列へドラッグするとステータスが変わります。",
+     "タスクを別のタスクに重ねると子チケットになります。",
+   ],"board-drag"],
+   ["基本操作：チケットの編集",[
+     "ポップアップでタイトル・ステータス・開始日・終了日・説明を編集できます。",
+     "「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。",
+     "プロジェクト・セクション・親チケットもここで設定します。",
+   ],"ticket-edit"],
+   ["基本操作：コメント・リンク・削除",[
+     "「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。",
+     "ポップアップの下でコメントを投稿できます。",
+     "コメント番号をクリックすると、そのコメントへのリンクを共有できます。",
+     "「削除」では確認のうえチケットが消えます。",
+     "Bnder連携時はBnderからも消えます。",
+     "コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。",
+   ],"ticket-comment"],
+   ["応用機能：副担当・プロジェクト・子チケット",[
+     "主担当は1人、副担当は「+ 副担当を追加」で複数人設定できます。",
+     "プロジェクトの追加・編集もポップアップからできます。",
+     "子チケットは「+ 子チケットを追加」から作れます。",
+   ],null],
+   ["制限・注意事項",[
+     "セクションの絞り込みは、担当者の所属ではなく、チケットに付けたセクションで判定します。",
+     "チケット作成の必須項目はタイトル・開始日・終了日・プロジェクトです。",
+     "担当は未定でもかまいません。",
+     "親子はこのアプリ上だけの設定です。",
+     "副担当はこのアプリ上だけの設定です。",
+     "プロジェクトの追加・編集はマネージャーのみです。",
+     "自分のコメントは編集でき、コメントの削除は本人と管理者ができます。",
+   ],null],
+   ["トラブル対応",[
+     "必須項目が空のまま保存すると、その欄が赤くなってシェイクします。",
+     "保存していない変更があるまま閉じようとすると、確認が出ます。",
+   ],null],
+  ],
+  en:[
+   ["Overview",[
+     "To Do / In Progress / Done status columns show where things stand.",
+     "Overdue, Due Soon and No Due Date show as card tags and filters.",
+     "My Work shows only your tickets.",
+     "Tickets are created and edited in a popup.",
+     "They are written through to Bnder where it is introduced, and kept in this app where it is not.",
+   ],null],
+   ["Basic Operations: Filtering",[
+     "The Project, Section and Member dropdowns narrow the board.",
+     "The period filter is All / Overdue / In Period / Within 7 Days / No Due Date / Unassigned.",
+     "Clear Filters removes them all at once.",
+   ],"board-filter"],
+   ["Basic Operations: Ticket Operations",[
+     "Click a card to view and edit it in a popup.",
+     "New Ticket creates a ticket.",
+     "A card's Done button completes it on the spot.",
+   ],"board-tickets"],
+   ["Basic Operations: Dragging",[
+     "Drag a card to another column to change its status.",
+     "Drop a task onto another task to make it a child.",
+   ],"board-drag"],
+   ["Basic Operations: Editing a Ticket",[
+     "Title, status, start/end dates and description can be edited in the popup.",
+     "Saving writes the changes through to Bnder where it is introduced.",
+     "Project, section and parent ticket are set here too.",
+   ],"ticket-edit"],
+   ["Basic Operations: Comments, Links, Deletion",[
+     "Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL).",
+     "Comments are posted at the bottom of the popup.",
+     "Clicking a comment number shares a link to that comment.",
+     "Delete removes the ticket after confirmation.",
+     "Where Bnder is introduced, it is deleted from Bnder too.",
+     "Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM.",
+   ],"ticket-comment"],
+   ["Advanced: Sub Assignees, Projects and Subtasks",[
+     "There is one main assignee, and several sub assignees can be set with Add Sub Assignee.",
+     "Projects can also be added and edited in the popup.",
+     "Subtasks are added with Add Subtask.",
+   ],null],
+   ["Limits and Cautions",[
+     "Section filtering is judged by the section set on each ticket, not by assignees' memberships.",
+     "Creating a ticket requires a title, start date, end date and project.",
+     "The assignee may stay unassigned.",
+     "Parent/child lives only in this app.",
+     "Sub assignees live only in this app.",
+     "Adding and editing projects is for managers only.",
+     "You can edit your own comments; comment deletion is for the author and admins.",
+   ],null],
+   ["Troubleshooting",[
+     "Saving with a required field empty turns it red and shakes it.",
+     "Closing with unsaved changes asks first.",
+   ],null],
+  ],
+ },
+ waiting:{
+  ja:[
+   ["概要",[
+     "誰かに担当をお願いしていて、返事を待っていることが並びます。",
+     "ボードの状態ではなく、独立した項目です。",
+     "合意が取れるまでは、その人の担当や遅れにはなりません。",
+     "「自分の作業」では自分宛ての分だけが出ます。",
+   ],null],
+   ["基本操作：担当依頼中の操作",[
+     "「タスクを引き受ける」で、自分が主担当になった状態でチケット作成画面が開きます。",
+     "チケットが作られると、この項目は自動で完了になります。",
+     "チケットを作るまでもないものは「完了」で消せます。",
+     "「DMでリマインド」で対象へ、担当依頼中へ直接起動するボタン付きのDMを送れます（Task Managerにはこの項目が無いため）。",
+   ],"waiting-actions"],
+   ["制限・注意事項",[
+     "返事が無いまま2週間たつと、自動でもDMが届きます。",
+   ],null],
+  ],
+  en:[
+   ["Overview",[
+     "Things someone has been asked to take on, still awaiting their answer, are listed here.",
+     "This is its own item, not a board status.",
+     "Until they agree, it is not their assignment or their delay.",
+     "My Work shows only items addressed to you.",
+   ],null],
+   ["Basic Operations: Assignment Pending",[
+     "Take This Task opens the ticket creation form with you already set as the main assignee.",
+     "Once the ticket is created, the item completes itself.",
+     "Done clears an item that does not need a ticket.",
+     "Remind by DM sends the person a DM with a button that launches the Activity straight to Assignment Pending (Task Manager has no such item).",
+   ],"waiting-actions"],
+   ["Limits and Cautions",[
+     "With no answer for 2 weeks, a DM also arrives automatically.",
+   ],null],
+  ],
+ },
+ timeline:{
+  ja:[
+   ["概要",[
+     "ガントチャートで各作業の期間が見えます。",
+     "マイルストーンはプロジェクトごとに1列で横並びです。",
+     "マイルストーンは◆で示され、日付と名前のラベルが付き、破線がその日付を示します。",
+     "マイルストーンがまだ無いプロジェクトでも線が出ます。",
+     "期限不明の作業は下に並びます。",
+   ],null],
+   ["基本操作：バーの操作",[
+     "バーをクリックするとポップアップでチケットを見て編集できます。",
+     "バーをドラッグすると期間全体が動きます。",
+     "左端・右端をドラッグすると開始日・終了日だけが変わります。",
+     "どちらも保存されます（Bnder連携時はBnderへ反映されます）。",
+   ],"timeline-bars"],
+   ["基本操作：表示の切り替え",[
+     "「全体」「年」「月」「週」「日」のボタンで日付を見る単位を切り替えられます（細かい調整は「日」）。",
+     "「前へ」「次へ」で表示する期間をずらせます。",
+     "「今日へ」で表示する期間が戻ります。",
+     "チャートは横方向にスクロールできます。",
+     "何もないところをドラッグしても横に動かせます。",
+     "名前と日付の列は固定表示です。",
+   ],"timeline-view"],
+   ["基本操作：マイルストーン",[
+     "◆やそのラベルをクリックすると、チップで名前と日付を編集できます。",
+     "◆やラベルをドラッグすると日付だけが動きます。",
+     "マイルストーンの線をクリックすると、その日付で追加するチップが出ます。",
+     "どちらも保存されます（Bnder連携時はBnderへ反映されます）。",
+   ],"timeline-milestones"],
+   ["制限・注意事項",[
+     "開始日が無いバーは終了日だけが動きます。",
+     "Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。",
+   ],null],
+  ],
+  en:[
+   ["Overview",[
+     "A Gantt chart shows each period.",
+     "Milestones sit one row per project, side by side.",
+     "Milestones are shown as ◆ with a date-and-name label, with a dashed line at their date.",
+     "The line shows even for a project with no milestones yet.",
+     "Tasks with no due date are listed below.",
+   ],null],
+   ["Basic Operations: Bars",[
+     "Click a bar to view and edit the ticket in a popup.",
+     "Dragging a bar moves the whole period.",
+     "Dragging its left or right edge changes only the start or end date.",
+     "Both are saved (written through to Bnder where it is introduced).",
+   ],"timeline-bars"],
+   ["Basic Operations: View Controls",[
+     "The All / Year / Month / Week / Day buttons switch the scale dates are viewed at (Day for fine adjustments).",
+     "Earlier / Later shift the visible window.",
+     "Today brings the visible window back.",
+     "The chart scrolls sideways.",
+     "Dragging an empty part also pans it sideways.",
+     "The name and date columns stay fixed.",
+   ],"timeline-view"],
+   ["Basic Operations: Milestones",[
+     "Click a ◆ or its label to edit its name and date in the chip.",
+     "Drag a ◆ or its label to move just the date.",
+     "Clicking a milestone line opens the chip to add one at that date.",
+     "Both are saved (written through to Bnder where it is introduced).",
+   ],"timeline-milestones"],
+   ["Limits and Cautions",[
+     "A bar with no start date moves only its end date.",
+     "Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day.",
+   ],null],
+  ],
+ },
+ work:{
+  ja:[
+   ["概要",[
+     "プロジェクトごとに作業が並びます。",
+     "親チケットの下に子チケットが字下げして続きます。",
+     "完了済みは畳んであります。",
+     "「自分の作業」では、この端末だけに保存される個人タスクも使えます。",
+   ],null],
+   ["基本操作：作業一覧",[
+     "タイトルをクリックするとポップアップで見て編集できます。",
+     "プロジェクト・セクション・メンバーと期間の絞り込みはボードと同じものが使えます。",
+     "完了した作業は「完了済み」をクリックすると開きます。",
+   ],"work-list"],
+   ["基本操作：個人タスク（「自分の作業」の作業一覧）",[
+     "書いて「追加」で足せます。",
+     "チェックで完了にできます。",
+     "×で削除できます（削除は確認が出ます）。",
+   ],"personal-tasks"],
+   ["制限・注意事項",[
+     "個人タスクはこの端末だけに保存されます。",
+   ],null],
+  ],
+  en:[
+   ["Overview",[
+     "Tasks are grouped by project.",
+     "Children are indented under their parent.",
+     "Done items are folded away.",
+     "In My Work there are also personal tasks saved on this device only.",
+   ],null],
+   ["Basic Operations: All Tasks",[
+     "Click a title to view and edit it in a popup.",
+     "The same project, section, member and period filters as the board apply.",
+     "Click Done to unfold completed work.",
+   ],"work-list"],
+   ["Basic Operations: Personal Tasks (in My Work's All Tasks)",[
+     "Type one and Add it.",
+     "Check to complete it.",
+     "× deletes it (with confirmation).",
+   ],"personal-tasks"],
+   ["Limits and Cautions",[
+     "Personal tasks are saved on this device only.",
+   ],null],
+  ],
+ },
+ people:{
+   ja:[
+    ["概要",[
+      "組織図は、サークル名の下に代表者、その下にセクションごとにリーダーとメンバーが並びます。",
+      "タスクの割り当て状況では、担当数・遅れ・期限不明・担当依頼中の件数が名前の横に出ます。",
+    ],null],
+    ["基本操作：メンバーを見る",[
+      "組織図の名前をクリックすると、その人の所属セクションと役割の一覧が開きます。",
+      "そこの「ボードで見る」で、その人のボードへ移ります。",
+      "タスクの割り当て状況の名前をクリックすると、ボード等のメンバーのドロップダウンがその人に設定されます。",
+    ],"people-view"],
+    ["基本操作：セクションの管理（マネージャーのみ）",[
+      "組織図の欄外（図の下）の「+ セクションを追加」で、セクションを作れます。",
+      "「セクションを編集」で、名前・リーダー・親セクションと「ボードの絞り込みに出す」を変えられます。",
+      "セクションの箱をドラッグすると、配置を変えられます。",
+      "別のセクションの箱や枝へ落とすと、その下に入ります。",
+      "セクションとその下のセクションの間に現れる帯へ落とすと、真ん中に入って中間セクションになります。",
+      "箱の左右の端へ落とすと、並び替わります。",
+      "代表者の枠やその下の帯へ落とすと、代表者の直下に入ります。",
+      "サークル名へ落とすと、最上位に戻ります。",
+    ],"people-sections"],
+    ["基本操作：メンバーの配置",[
+      "メンバーをセクションへドラッグすると、そのセクションへ移ります。",
+      "リーダーの枠や代表者の枠へドラッグすると、リーダー／代表者が交代します。",
+      "リーダーを別のセクションへ移すと、リーダーを降ります。",
+      "「所属・役割を設定」で、自分のセクション（複数可）とセクション内での役割を付け替えられます。",
+    ],"people-members"],
+    ["制限・注意事項",[
+      "リーダーは1人です。複数人を上に置きたい場合は、サブセクションを重ねます。",
+      "セクションの管理はマネージャーのみです。マネージャーロールが無いサーバーではサーバー管理者です。",
+    ],null],
+   ],
+   en:[
+    ["Overview",[
+      "The organization chart shows the representative under the circle name, then each section with its leader and members.",
+      "Task Assignments shows assigned, overdue, no-due-date and assignment-pending counts next to each name.",
+    ],null],
+    ["Basic Operations: Viewing People",[
+      "Clicking a name in the organization chart opens their sections and roles.",
+      "See on Board there goes to their board.",
+      "Clicking a name in Task Assignments sets the Member dropdown on the board, timeline and work list to that person.",
+    ],"people-view"],
+    ["Basic Operations: Managing Sections (Managers Only)",[
+      "Add Section, below and outside the chart, creates a section.",
+      "Edit Section changes the name, leader, parent and Show in Board Filter.",
+      "Dragging a section box rearranges it.",
+      "Dropping it onto another section's box or branch nests it under that section.",
+      "Dropping it onto the band between a section and the sections under it makes it an intermediate section.",
+      "Dropping it onto a box's left or right edge reorders it.",
+      "Dropping it onto the representative box or the band under it puts it directly under the representative.",
+      "Dropping it on the circle name brings it back to the top level.",
+    ],"people-sections"],
+    ["Basic Operations: Placing Members",[
+      "Drag a member onto a section to move them there.",
+      "Dragging onto the leader or representative slot changes who holds it.",
+      "Dragging a leader to another section steps them down as leader.",
+      "Set Section & Role changes your own sections (several allowed) and your role in each.",
+    ],"people-members"],
+    ["Limits and Cautions",[
+      "A section has one leader. Nest subsections to put several people over a section.",
+      "Managing sections is for managers only; server administrators where there is no Manager role.",
+    ],null],
+   ],
+  },
+  decisions:{
+   ja:[
+    ["概要",[
+      "設定されたフォーラムのスレッドだけが、議題として並びます。",
+      "会話から拾うのではなく、スレッドそのものが基準です。",
+      "個人の未完了タスクにはしません。",
+    ],null],
+    ["基本操作：議題を見る・作る・編集する",[
+      "タイトルをクリックすると、説明と画像がポップアップで出ます。",
+      "「Discordで開く」で、そのスレッドをDiscordで開けます。",
+      "「+ 議題を作成」で、Discordにスレッドを作れます。",
+      "ポップアップの「議題を編集」で、タイトル・説明・画像を変更できます。",
+    ],"decisions-topics"],
+    ["基本操作：議題の振り分け",[
+      "「解決」「ボツとしてマーク」で、進行中の議題を振り分けられます。",
+      "「復活させる」で、解決・ボツになった議題を進行中に戻せます。",
+    ],"decisions-state"],
+    ["制限・注意事項",[
+      "議題の作成では、タイトル・説明が必須です。",
+      "タグ必須のフォーラムでは、タグも必須です。",
+      "画像は任意です。",
+      "説明と画像は、このアプリから作成した議題だけ変更できます。",
+    ],null],
+   ],
+   en:[
+    ["Overview",[
+      "Only threads from the chosen forum are topics.",
+      "They are not picked out of conversation; the thread itself is the basis.",
+      "They are not turned into personal tasks.",
+    ],null],
+    ["Basic Operations: Viewing, Creating and Editing Topics",[
+      "Click a title to see its description and image in a popup.",
+      "Open in Discord opens that thread in Discord.",
+      "Create Topic makes a real Discord thread.",
+      "Edit Topic in the popup changes the title, description and image.",
+    ],"decisions-topics"],
+    ["Basic Operations: Sorting Topics",[
+      "Resolved / Mark as Dropped sorts an open topic.",
+      "Revive brings a resolved or dropped topic back to open.",
+    ],"decisions-state"],
+    ["Limits and Cautions",[
+      "Creating a topic requires a title and description.",
+      "Where the forum requires a tag, a tag is required too.",
+      "The image is optional.",
+      "Description and image can be changed only for topics created from this app.",
+    ],null],
+   ],
+  },
+  admin:{
+   ja:[
+    ["概要",[
+      "管理者向けの設定は、すべてこのタブに集まっています。",
+      "タブ自体は、管理者（管理者ロール保持者とサーバー管理者）にだけ出ます。",
+      "管理者ロールが無いサーバーでは、サーバー管理者だけに出ます。",
+    ],null],
+    ["基本操作：メンバーまわりの設定",[
+      "「メンバーとして数えるロール」で、メンバーとして数えるロールを選べます。",
+      "「ロールからインポート」では、必要なロールだけ選んでセクションとして取り込めます。",
+      "ロール名がそのままセクション名になり、保持者がメンバーになります。",
+      "「同一人物のアカウント」では、本アカウント（上）とサブアカウント（下）を手動で紐づけられます。",
+      "サブアカウントで開いても、本アカウントと同じ人物として動きます。",
+    ],"admin-members"],
+    ["基本操作：サーバーまわりの設定",[
+      "「共有ドライブ設定」で、そのサーバー専用の共有ドライブとナレッジベースURLを設定できます。",
+      "「拾うフォーラム」で、チームで相談に拾うフォーラムを変更できます。",
+      "「ロゴ」で、ヘッダーのサークル名の横に出るロゴ画像を設定・変更できます。",
+      "「Bnder設定」で、このサーバーのBnder APIキーを設定できます。",
+      "「DMリマインド」で、Activityを直接起動するボタン付きDMの有効・無効を切り替えられます。",
+    ],"admin-server"],
+    ["制限・注意事項",[
+      "「メンバーとして数えるロール」が未設定では、サーバーの全員がメンバーとして数えられます。",
+      "「同一人物のアカウント」は、名前では判定しません。",
+      "共有ドライブ設定を空にすると未設定に戻り、ボタンがDisabledになります。",
+      "Bnder APIキーを空にすると、未設定に戻ります。",
+      "Bnder連携時は、Task Managerでまかなえない分（担当依頼中・副担当の期限・Bnder未連携チケットの主担当の期限）だけをProject Trackerが送ります。",
+      "Bnder未導入時は、担当割当・コメント・期限・マイルストーンも含めてProject Trackerが送ります。",
+      "進捗確認botとは棲み分けてあり、同じ件で重ねて催促しません。",
+    ],null],
+   ],
+   en:[
+    ["Overview",[
+      "Every admin setting lives in this tab.",
+      "The tab itself shows only to admins (admin-role holders and server administrators).",
+      "Where there is no admin role, it shows only to server administrators.",
+    ],null],
+    ["Basic Operations: Member Settings",[
+      "Role Counted as Members chooses which role's holders count as members.",
+      "Import from Roles turns chosen roles into sections.",
+      "The role name becomes the section name, and its holders become members.",
+      "Same-Person Accounts links a main account (top) and a subaccount (bottom) by hand.",
+      "Opening with the subaccount behaves exactly as the main account.",
+    ],"admin-members"],
+    ["Basic Operations: Server Settings",[
+      "Shared Drive Settings sets this server's shared drive and knowledge-base URL.",
+      "Forum to Pull From changes which forum Team Discussion topics come from.",
+      "Logo sets the image shown in the header next to the circle name.",
+      "Bnder Settings sets this server's Bnder API key.",
+      "DM Reminders turns on or off the DMs with a button that launches the Activity straight to the item.",
+    ],"admin-server"],
+    ["Limits and Cautions",[
+      "Where Role Counted as Members is not set, everyone in the server counts as a member.",
+      "Same-Person Accounts are never judged by name.",
+      "Emptying the shared drive settings means unset, and the buttons stay disabled.",
+      "Emptying the Bnder API key means unset.",
+      "Where Bnder is introduced, Project Tracker sends only what Task Manager cannot cover (assignment-pending, sub assignees' deadlines, and the main assignee of a ticket not yet in Bnder).",
+      "Where Bnder is not introduced, Project Tracker also sends assignments, comments, deadlines and milestones.",
+      "It is divided from the progress-check bot so the same item is never nagged about twice.",
+    ],null],
+   ],
+  },
+ files:{
+  ja:[
+   ["概要",[
+     "そのサーバーに設定した共有ドライブのファイルが見えます。",
+     "Googleログインは不要です。DiscordのActivityから開くと自動で認証されます。",
+     "操作できるのはサーバーのメンバーだけです。",
+     "未設定のサーバーでは「ファイル」ボタンがDisabledになります。",
+   ],null],
+   ["基本操作：ファイルを見る",[
+     "行をクリックすると、フォルダは開き、ファイルはプレビューが出ます。",
+     "上のパンくずで戻れます。",
+     "画像・PDF・テキスト・音声・動画、Word・Excel・PowerPoint、Googleドキュメント等はこの画面の中でプレビューできます（100MBまで）。",
+     "Office系はまず簡易表示で開き、DriveでPDFに変換でき次第、実際のレイアウト表示に切り替わります。",
+     "テキスト系はその場で編集してDriveへ保存できます。",
+     "実行系のファイルは開かずダウンロードだけです。",
+   ],"files-browse"],
+   ["基本操作：ファイルの整理",[
+     "「新規フォルダ」でフォルダを作れます。",
+     "「アップロード」で複数ファイルを、「フォルダごとアップロード」でフォルダ構造ごと追加できます。同名フォルダがあればその中へ合流し、空フォルダも作ります。",
+     "端末からDriveへ直接送るので、大きいファイルも追加できます。",
+     "ファイル／フォルダをこの画面へドラッグ＆ドロップしても、いま開いているフォルダへ追加できます。",
+     "複数ファイルは同時に4件まで並列で送ります。",
+     "進捗パネルには全体（何件中何件・合計容量・速度・残り時間）と各ファイルの進捗が出ます。失敗したファイルは理由付きで残り、他は続行します。",
+     "各ファイルの「名前を変更」「移動」「置き換え」「ゴミ箱へ移動」で整理できます。",
+     "削除はGoogle Driveと同じくゴミ箱への移動で、完全削除はしません。",
+     "「再読み込み」で一覧を最新にできます。",
+   ],"files-organize"],
+   ["応用機能：チェックアウトして編集する",[
+     "「チェックアウトして編集」（フォルダは「フォルダごとチェックアウト」）を押すと、同じ画面で編集ページへ移ります。",
+     "保存先を選んで書き出し、拡張子に紐づけられたアプリで開いて保存すると、ページを開いている間はDriveへ自動で反映されます。",
+     "保存先を選べない画面（Discord Activity等）では、ダウンロードしたファイルを一度ドロップすると監視が始まり、以後は保存のたびに自動で反映されます。",
+     "フォルダごとチェックアウトでは中身を構造ごと書き出し、変更・新規ファイル・新規サブフォルダを反映します。",
+     "終わったら「完了（チェックイン）」を押し、確認ダイアログで完了すると元のフォルダへ戻ります。一時コピーは削除されます。",
+     "「キャンセル（編集をやめる）」では未反映の変更を送らず、同じく元のフォルダへ戻ります。",
+   ],null],
+   ["制限・注意事項",[
+     "プレビューは100MBまでです。100MB超のファイルは開けません。",
+     "フォルダごとチェックアウトで反映されるのは変更・新規ファイル・新規サブフォルダだけです。削除は反映されません。",
+     "フォルダごとチェックアウトは1000件・合計2GBまでです。100MB超のファイルとGoogleドキュメント等は書き出し対象外です。",
+     "チェックアウト中は、他の人は編集・置き換えできません（プレビューとダウンロードはできます）。",
+     "チェックアウト中は、名前変更・移動・ゴミ箱への移動は本人も含めできません。",
+     "チェックアウト中はDrive側でも対象ファイル（フォルダの場合は配下の全ファイル）が読み取り専用になります。Google DriveやDrive for Desktopから直接編集することもできません。",
+     "読み取り専用は、チェックイン・キャンセル・強制解除・7日の自動解除で解けます。",
+     "ただし編集権限を持つ人はDrive側で読み取り専用を外すことができ、ゴミ箱への移動は読み取り専用でも止められません。",
+     "ロックは7日で自動解除されます。管理者はいつでも強制解除できます。",
+   ],null],
+   ["トラブル対応",[
+     "編集ページを閉じてしまった場合は、ファイル一覧の「編集を再開」から続きを開くか、「チェックイン」で解除できます。",
+     "Drive側で読み取り専用が外されていた場合や、対象（フォルダの場合は配下のファイル）がDrive側でゴミ箱へ移動された場合は、管理者の強制解除と同じ扱いになります。フォルダの場合は配下の1件でも該当したら全体を解除します。ロックが解け、監視は終了しますが、端末のファイルは残ります。",
+     "本人の反映保存で一時的に読み取り専用を解除している間は、この判定の対象になりません。",
+     "本人がチェックインせずに解除された場合（管理者の強制解除、Drive側で読み取り専用が外された、Drive側でゴミ箱へ移動された、7日の自動解除）は、理由と対象・時刻を本人へDMで知らせ、編集ページにも理由が表示されます。この通知はDMリマインドの設定に関わらず送ります。",
+     "解除されても端末のファイルはそのまま残ります。ファイルから差し替えれば変更を適用できます。",
+     "先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため、変更した人がいないか事前に確認してください。",
+   ],null],
+  ],
+  en:[
+   ["Overview",[
+     "Files in the shared drive set for this server.",
+     "No Google login is needed; opening from the Discord Activity authenticates you automatically.",
+     "Only server members can operate on files.",
+     "Where no drive is set, the Files button is disabled.",
+   ],null],
+   ["Basic Operations: Browsing Files",[
+     "Click a row to open a folder or preview a file.",
+     "The breadcrumb above takes you back.",
+     "Images, PDFs, text, audio, video, Word, Excel, PowerPoint and Google documents preview inside this page (up to 100MB).",
+     "Office files open in a simplified view first and switch to the real layout once Drive has converted them to PDF.",
+     "Text files can be edited there and saved back to Drive.",
+     "Executable files only download.",
+   ],"files-browse"],
+   ["Basic Operations: Organizing Files",[
+     "New Folder creates a folder.",
+     "Upload adds several files at once and Upload Folder adds a whole folder tree, merging into a same-name folder where one exists, empty folders included.",
+     "Files are sent straight from your device to Drive, so large files work too.",
+     "Dragging files or folders onto this page also adds them to the folder you have open.",
+     "Several files send in parallel, up to four at a time.",
+     "The progress panel shows the overall count, total size, speed and time left plus each file. A failed file stays listed with its reason while the rest continue.",
+     "Each file's Rename / Move / Replace / Move to Trash organizes it.",
+     "Delete moves to trash as in Google Drive, never permanently.",
+     "Reload refreshes the list.",
+   ],"files-organize"],
+   ["Advanced: Checking Out and Editing",[
+     "Check Out and Edit (Check Out Folder for a folder) moves to the edit page in the same screen.",
+     "Choose where to save the file there, open it with the app associated with its extension and save, and the change reflects back to Drive automatically while that page stays open.",
+     "Where choosing a save location is unavailable (such as the Discord Activity), drop the downloaded file once to start watching it; after that, every save reflects automatically.",
+     "Checking out a folder writes the whole tree out together and reflects changes, new files and new subfolders.",
+     "Finish with Finish (Check In) and confirm in the dialog to return to the original folder. The temporary copy is deleted.",
+     "Cancel (Stop Editing) returns to the original folder the same way, without sending unreflected changes.",
+   ],null],
+   ["Limits and Cautions",[
+     "Previews are up to 100MB. Files over 100MB cannot be opened here.",
+     "Checking out a folder reflects only changes, new files and new subfolders. Deletions are not reflected.",
+     "Checking out a folder covers up to 1000 files / 2GB total. Files over 100MB and Google documents are not written out.",
+     "While checked out, other people cannot edit or replace it (preview and download still work).",
+     "While checked out, rename, move and trash are blocked for everyone, including the owner.",
+     "While checked out, the file (for a folder, every file under it) is also made read-only in Drive itself, so it cannot be edited directly in Google Drive or Drive for Desktop either.",
+     "The read-only restriction lifts on check-in, cancel, force-release and the 7-day auto-release.",
+     "Note that anyone with editor rights can remove the read-only restriction in Drive, and trashing is not blocked by it.",
+     "Locks auto-release after 7 days, and an admin can force-release at any time.",
+   ],null],
+   ["Troubleshooting",[
+     "If you closed the edit page, resume from the file list or check in there.",
+     "If the read-only restriction is found removed in Drive, or the target (for a folder, a file under it) is found moved to Drive's trash, it is treated exactly like an admin force-release. For a folder, even one file under it affected releases the whole lock; watching stops and the file on that device stays.",
+     "The temporary lift during the owner's own reflected saves does not trigger this.",
+     "Whenever a checkout ends without the owner checking in (admin force-release, the read-only restriction removed in Drive, the target moved to Drive's trash, or the 7-day auto-release), the owner is told the reason, target and time by DM and on the edit page. This notice is sent regardless of the DM reminder setting.",
+     "The file on that device stays as-is. You can apply your changes by replacing it from that file.",
+     "If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes.",
+   ],null],
+  ],
+ },
+};
 function helpSentences(text){
   if(LANG==='ja')
     return text.split(/(?<=。)/).map(s=>s.trim()).filter(Boolean);
@@ -274,6 +828,19 @@ function openHelp(page){
     people:t.people,decisions:t.decisions,files:t.filesScope,
     admin:t.adminScope}[page];
   const build=encodeURIComponent(window.PROJECT_TRACKER_BUILD||'');
+  const structured=HELP_STRUCTURED[page]&&HELP_STRUCTURED[page][LANG];
+  if(structured){
+    const sections=structured.map(([heading,points,gif])=>
+      `<section class="help-item"><h3>${esc(heading)}</h3>`
+      +`<ul class="help-points">${points.map(pt=>
+        `<li>${esc(pt)}</li>`).join('')}</ul>`
+      +(gif?`<img class="help-gif" loading="lazy" src="help/${LANG}/${gif}.gif?v=${build}" alt="${esc(heading)}">`:'')
+      +'</section>').join('');
+    openModal(`<div class="detail-head"><h2>${esc(label)} — ${t.help}</h2></div>`
+      +sections
+      +`<div class="tform-actions"><button type="button" onclick="closeDetail()">${t.close}</button></div>`);
+    return;
+  }
   const items=h.items.map(([gif,ja,en])=>{
     const text=LANG==='ja'?ja:en;
     const cut=text.indexOf(LANG==='ja'?'：':':');
@@ -294,7 +861,9 @@ function openHelp(page){
     +(introSents.length>1
       ?`</ul><details class="help-details"><summary>${esc(t.more)}</summary><ul class="help-points">${introSents.slice(1).map(s=>`<li>${esc(s)}</li>`).join('')}</ul></details><ul class="help-points help-intro">`:'');
   openModal(`<div class="detail-head"><h2>${esc(label)} — ${t.help}</h2></div>
-    <ul class="help-points help-intro">${intro}</ul>
+    <section class="help-item help-overview"><h3>${esc(t.helpOverview)}</h3>
+    <ul class="help-points help-intro">${intro}</ul></section>
+    <h3 class="help-section-head">${esc(t.helpBasic)}</h3>
     ${items}
     <div class="tform-actions"><button type="button" onclick="closeDetail()">${t.close}</button></div>`);
 }
@@ -356,12 +925,38 @@ const pageUrl=()=>IN_DISCORD
     +'?circle='
     +encodeURIComponent(CIRCLE||'')+hashFor()
   :location.href.split('#')[0]+hashFor();
-function copyTicketLink(btn){copyText(pageUrl(),btn);}
+// Inside Discord, share through the SDK's shareLink: the
+// recipient gets a link that launches the Activity on this
+// ticket (custom_id destination, like the DM reminder
+// buttons), never the browser page -- viewing there requires
+// Activity authentication anyway (2026-12-29 security review).
+// Falls back to copying the page URL when shareLink is
+// unavailable or declined.
+async function shareTicketLink(btn,commentNum){
+  const t=T[LANG];
+  if(IN_DISCORD&&OPEN_TICKET){
+    try{
+      const sdk=await ensureDiscordSdk(3000);
+      if(sdk&&sdk.commands&&sdk.commands.shareLink){
+        const ticket=DATA&&DATA.tickets.find(x=>x.id===OPEN_TICKET);
+        const result=await sdk.commands.shareLink({
+          custom_id:'launch-project-tracker:'+CIRCLE
+            +':ticket:'+OPEN_TICKET,
+          message:(ticket?titleOf(ticket):t.ticket)
+            +(commentNum?' #'+commentNum:'')});
+        if(result&&(result.success||result.didSendMessage
+           ||result.didCopyLink)) return;
+      }
+    }catch(e){console.error('shareLink failed',e);}
+  }
+  copyText(pageUrl(),btn);
+}
+function copyTicketLink(btn){shareTicketLink(btn);}
 // Clicking a comment number points the address bar at that comment
 // and copies the link.
 function commentLink(n,btn){
   OPEN_COMMENT=n; setHash();
-  copyText(pageUrl(),btn);
+  shareTicketLink(btn,n);
   const el=document.getElementById('comment-'+n);
   if(el){el.scrollIntoView({behavior:'smooth',block:'center'});flash(el);}
 }
@@ -377,7 +972,7 @@ function renderComments(data){
   const mine=c=>canEdit()&&meId()&&String(c.author_id||'')===meId();
   box.innerHTML=(data&&!data.linked&&!data.local?`<p class="muted">${T[LANG].commentsUnlinked}</p>`:'')
     +(list.length?list.map(c=>`<article class="comment" id="comment-${c.number}">
-        <p class="comment-head"><button type="button" class="comment-num" onclick="commentLink(${c.number},this)" data-tip="${T[LANG].copyLink}">#${c.number}</button>
+        <p class="comment-head"><button type="button" class="comment-num" onclick="commentLink(${c.number},this)" data-tip="${T[LANG].shareLink||T[LANG].copyLink}">#${c.number}</button>
         <span class="comment-author">${esc(c.author_name||'')}</span>
         <span class="muted">${esc(commentDate(c.created_at))}</span>
         ${mine(c)?`<button type="button" class="btn-small" onclick="editComment(${c.number})">${T[LANG].editComment}</button>`:''}

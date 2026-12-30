@@ -73,11 +73,34 @@ def drive_setting_payload(circle):
             "service_account_configured": sa is not None,
             "service_account_email": (sa or {}).get("client_email") or ""}
 
+def _drive_root_has_name(root, name):
+    """True when a file/folder called `name` sits directly in
+    the drive root, as seen by the service account."""
+    code, data = _drive_request(
+        "GET", "/drive/v3/files",
+        {"q": f"'{root}' in parents and trashed = false",
+         "supportsAllDrives": "true",
+         "includeItemsFromAllDrives": "true",
+         "corpora": "allDrives", "pageSize": "1000",
+         "fields": "files(name)"})
+    if code != 200 or not isinstance(data, dict):
+        return False
+    return any(f.get("name") == name
+               for f in data.get("files") or [])
+
 def set_drive_setting(circle, fields, actor=None):
     """Set / clear this server's shared drive and knowledge-base
     URL (admin only, checked by the route). Empty drive = unset:
     the file button stays visible but disabled. Empty URL =
-    unset: the knowledge-base button is disabled likewise."""
+    unset: the knowledge-base button is disabled likewise.
+
+    Pointing at a NEW drive root requires proof the admin can
+    write in that drive themselves: the service account is
+    shared by every server, so knowing another team's drive ID
+    must not be enough to operate on its files (2026-12-29
+    security review). First save returns a one-time file name;
+    the admin creates a file/folder with that name in the drive
+    root (in Google Drive, as themselves) and saves again."""
     root = _parse_drive_root(fields.get("root_id"))
     if root is None:
         return 400, {"error": "invalid drive id",
@@ -86,6 +109,44 @@ def set_drive_setting(circle, fields, actor=None):
     if url and not re.match(r"https?://[^\s]+$", url):
         return 400, {"error": "invalid url",
                      "detail": "ナレッジベースのURLは http:// か https:// で始めてください。"}
+    if root and root != drive_root_id(circle):
+        pending_root = _setting(circle, "drive_verify_root") or ""
+        pending_name = _setting(circle, "drive_verify_name") or ""
+        try:
+            pending_exp = int(_setting(circle, "drive_verify_exp")
+                              or 0)
+        except (TypeError, ValueError):
+            pending_exp = 0
+        if pending_root != root or not pending_name \
+                or pending_exp < time.time():
+            pending_name = ("project-tracker-verify-"
+                            + secrets.token_hex(4) + ".txt")
+            _set_setting(circle, "drive_verify_root", root, actor)
+            _set_setting(circle, "drive_verify_name",
+                         pending_name, actor)
+            _set_setting(circle, "drive_verify_exp",
+                         str(int(time.time()) + 3600), actor)
+            return 409, {
+                "error": "drive_verification_required",
+                "verify_name": pending_name,
+                "detail": "確認のため、この共有ドライブの直下に"
+                          f"「{pending_name}」という名前のファイル"
+                          "（空で構いません）を作成してから、"
+                          "もう一度保存してください。作成後は"
+                          "削除して構いません。"}
+        if not _drive_root_has_name(root, pending_name):
+            return 409, {
+                "error": "drive_verification_required",
+                "verify_name": pending_name,
+                "detail": f"「{pending_name}」が共有ドライブの"
+                          "直下に見つかりません。Google Driveで"
+                          "作成してから、もう一度保存してください。"
+                          "サービスアカウントを共有ドライブの"
+                          "メンバー（コンテンツ管理者）に追加済みかも"
+                          "確認してください。"}
+        for key in ("drive_verify_root", "drive_verify_name",
+                    "drive_verify_exp"):
+            _set_setting(circle, key, "", actor)
     _set_setting(circle, "drive_root_id", root, actor)
     _set_setting(circle, "knowledge_base_url", url, actor)
     return 200, {"ok": True,

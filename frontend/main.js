@@ -100,6 +100,21 @@ function openLaunchChoice(guildId,dest){
       :dest==='timeline'?'timeline':'board');
   location.href=u.toString();
 }
+function activityLaunchUrl(){
+  const cid=(AUTH&&AUTH.client_id)||PT_CONFIG.discordClientId||'';
+  if(!cid) return '';
+  return 'https://discord.com/activities/'+encodeURIComponent(cid)
+    +(CIRCLE?'?custom_id='+encodeURIComponent(CIRCLE):'');
+}
+function showOpenInDiscord(detail){
+  const t=T[LANG], url=activityLaunchUrl();
+  $('#app').innerHTML=`<div class="card"><h2>${esc(t.openInDiscord)}</h2>
+    <p class="muted">${esc(detail||t.openInDiscordHint)}</p>
+    <div class="tform-actions">
+      ${url?`<a class="btn-small primary" href="${esc(url)}">${esc(t.openInDiscord)}</a>`:''}
+      <button type="button" onclick="location.reload()">${esc(t.retryLoad)}</button>
+    </div></div>`;
+}
 function showCirclePicker(resolved){
   const t=T[LANG];
   const choices=(resolved&&resolved.choices)||[];
@@ -179,6 +194,10 @@ function showCirclePicker(resolved){
       }
     }catch(e){}
   }
+  if(!circle&&!IN_DISCORD){
+    showOpenInDiscord();
+    return;
+  }
   if(!circle){
     const resolved=await resolveLaunchChoices();
     const choices=resolved.choices||[];
@@ -196,12 +215,52 @@ function showCirclePicker(resolved){
       return;
     }
   }
+  // Viewing requires Activity authentication as a server
+  // member (2026-12-29 security review), so authenticate
+  // before the first dashboard fetch inside Discord. In a
+  // plain browser there is no login any more: the guidance
+  // screen links into the Activity instead.
+  if(IN_DISCORD){
+    try{
+      const res=await fetch(API_BASE+'/auth/me?circle='
+        +encodeURIComponent(circle),{credentials:'include'});
+      if(res.ok) AUTH=await res.json();
+    }catch(e){}
+    if(!AUTH||!AUTH.authenticated
+       ||AUTH.roles_missing||AUTH.admin_info_missing)
+      await activityAuth();
+  }
   try{
-    // Fast dashboard first (DB + caches only on the server):
-    // the board paints without waiting for the Bnder pull,
-    // Discord roster/thread fetches, or Activity auth. Those
-    // run behind the first paint below and swap in when done.
-    const res=await fetch(API_BASE+'/api/dashboard?fast=1&circle='+encodeURIComponent(circle),{credentials:'include'});
+    let res=await fetch(API_BASE+'/api/dashboard?fast=1&circle='+encodeURIComponent(circle),{credentials:'include'});
+    if(res.status===401&&IN_DISCORD){
+      // Token exchange may have succeeded while the session
+      // cookie was shadowed/not yet retained: re-authenticate
+      // once and retry before giving up (2026-12-29: this
+      // showed only "読み込めませんでした / DiscordのActivity
+      // から開いてください" inside the Activity itself).
+      await res.json().catch(()=>({}));
+      if(await activityAuth())
+        res=await fetch(API_BASE+'/api/dashboard?fast=1&circle='+encodeURIComponent(circle),{credentials:'include'});
+    }
+    if(res.status===401||res.status===403){
+      const data=await res.json().catch(()=>({}));
+      if(data.auth) AUTH=data.auth;
+      if(IN_DISCORD){
+        // Inside the Activity, never relay the backend's
+        // login_required detail ("DiscordのActivityから開いて
+        // ください"): the person IS in the Activity, so that
+        // wording only confuses (2026-12-29). Say auth failed
+        // and why; a genuine not-a-member 403 keeps its detail.
+        const detail=ACTIVITY_AUTH_DETAIL
+          ?T[LANG].activityAuthFailed+' ('+ACTIVITY_AUTH_DETAIL+')'
+          :(res.status===403&&data.detail
+            ?data.detail
+            :T[LANG].activityAuthFailed
+             +' (session-cookie: not retained)');
+        $('#app').innerHTML=`<div class="card"><h2>${esc(T[LANG].loadFailed)}</h2><p class="muted">${esc(detail)}</p><div class="tform-actions"><button type="button" onclick="location.reload()">${esc(T[LANG].activityRetry)}</button></div></div>`;
+      }else showOpenInDiscord(data.detail);
+      return;
+    }
     if(!res.ok) throw new Error(res.status);
     DATA=await res.json();
   }catch(e){
@@ -213,20 +272,6 @@ function showCirclePicker(resolved){
   const needsAuth=IN_DISCORD&&AUTH&&AUTH.client_id
      &&(!AUTH.authenticated||sessionStale);
   if(needsAuth) ACTIVITY_AUTH_STATE='pending';
-  // Session issued before roles / server-admin guilds were
-  // fetched at login: a manager (or, where no manager role is
-  // configured, a server administrator) would look like neither.
-  // Refresh it once via login. (Never inside Discord: auto-auth
-  // above already refreshed it, and a redirect would break the
-  // Activity frame.)
-  if(!IN_DISCORD&&AUTH&&AUTH.authenticated
-     &&(AUTH.roles_missing||AUTH.admin_info_missing)
-     &&!sessionStorage.getItem('sessionRefreshRelogin')){
-    sessionStorage.setItem('sessionRefreshRelogin','1');
-    location.href=API_BASE+'/auth/login?circle='+encodeURIComponent(circle)
-      +'&return_to='+encodeURIComponent(location.href);
-    return;
-  }
   // Team board is what you see first; My Work is its own tab group.
   $('#langBtn').onclick=()=>{LANG=LANG==='ja'?'en':'ja';
     const u=new URL(location.href);u.searchParams.set('lang',LANG);try{history.replaceState(null,'',u);}catch(e){}render();};

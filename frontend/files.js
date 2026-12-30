@@ -124,7 +124,7 @@ function pageFiles(){
     ${FILE_PATH.length?`<button type="button" class="btn-small" data-id="${esc(FILE_PATH[FILE_PATH.length-1].id)}" data-name="${esc(FILE_PATH[FILE_PATH.length-1].name)}" onclick="editDriveFolderOnDevice(this)"${folderLockedOther||(folderLock&&!folderResume)?' disabled':''}>${folderResume?t.resumeEdit:t.editFolderOnDevice}</button>`:''}
     ${folderLock&&folderLock.mine?`<button type="button" class="btn-small" data-lock-id="${esc(folderLock.file_id)}" onclick="checkinDriveFile(this)">${t.checkin}</button>`:''}
     ${folderLockedOther&&isAdmin()?`<button type="button" class="btn-small" data-lock-id="${esc(folderLock.file_id)}" data-owner="${esc(folderLock.owner_name||'')}" onclick="forceReleaseDriveFile(this)">${t.forceRelease}</button>`:''}</p>
-    ${FILE_NOTICE?`<p class="meta">${esc(FILE_NOTICE==='cancelled'?t.cancelledEdit:t.checkedIn)}</p>`:''}
+    ${FILE_NOTICE?`<p class="meta">${esc(FILE_NOTICE==='manualDelete'?t.localDeleteManual:FILE_NOTICE==='cancelled'?t.cancelledEdit:t.checkedIn)}</p>`:''}
     ${FILES_ERROR?`<p class="muted">${esc(t.failed)}: ${esc(FILES_ERROR)}</p>`:''}
     ${FILES_LOADING?`<p class="muted">${t.loading}</p>`:rows||`<p class="muted">${t.none}</p>`}
   </section>`;
@@ -420,6 +420,10 @@ async function renderPdfPreview(blob,body,name,alive){
     'vendor/pdf.worker.min.js?v='+build;
   const data=new Uint8Array(await blob.arrayBuffer());
   const pdf=await lib.getDocument({data,
+    // Bundled PDF.js 3.11.174 is in range of CVE-2024-4367
+    // (crafted font -> JS execution); isEvalSupported:false is
+    // the documented mitigation, and PDF scripting stays off.
+    isEvalSupported:false, enableScripting:false,
     cMapUrl:'vendor/pdfjs-cmaps/',cMapPacked:true,
     standardFontDataUrl:'vendor/pdfjs-fonts/'}).promise;
   if(alive&&!alive()){pdf.destroy();return;}
@@ -538,9 +542,18 @@ async function renderOfficePreview(kind,blob,body){
       .forEach(n=>n.remove());
     doc.querySelectorAll('*').forEach(n=>{
       [...n.attributes].forEach(a=>{
-        if(/^on/i.test(a.name)
-            ||((a.name==='href'||a.name==='src')
-               &&/^\s*javascript:/i.test(a.value)))
+        const name=a.name.toLowerCase();
+        // Browsers strip tabs/newlines/control chars inside a
+        // scheme, so "java\tscript:" must be judged after
+        // removing them (2026-12-29 security review). Only
+        // http(s)/mailto/fragment links and data:image survive.
+        const cleaned=a.value.replace(/[\u0000-\u0020\u007f]/g,'');
+        if(/^on/i.test(name)
+            ||['formaction','xlink:href','srcset','style']
+              .includes(name)
+            ||((name==='href'||name==='src')
+               &&!/^(https?:|mailto:|#|data:image\/)/i
+                 .test(cleaned)))
           n.removeAttribute(a.name);});});
     body.innerHTML=`<div class="preview-doc">${doc.body.innerHTML}</div>`;
     return;
@@ -883,7 +896,9 @@ function putChunk(url,blob,range,onProgress,method){
     if(range) xhr.setRequestHeader('Content-Range',range);
     // Credentials only for our own API (relay); Google's upload
     // endpoint does not answer credentialed CORS requests.
-    if(method==='POST') xhr.withCredentials=true;
+    if(method==='POST'){xhr.withCredentials=true;
+      const st=cachedSessionToken();
+      if(st) xhr.setRequestHeader('X-PT-Session',st);}
     xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded);};
     xhr.onload=()=>resolve({status:xhr.status,
       range:xhr.getResponseHeader('Range')||'',

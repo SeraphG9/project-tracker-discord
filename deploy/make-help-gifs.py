@@ -143,15 +143,15 @@ ITEMS = [
      "Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (to Bnder where it is introduced). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."),
     ("ticket-comment", "board", "team", "board", [
         {"do": "openDetail(1)"},
-        {"to": T("リンクをコピー"), "click": True},
+        {"to": T("リンクを共有"), "click": True},
         {"to": "document.querySelector('#commentForm textarea')",
          "do": "__dlgScroll('#comments'); document.querySelector('#commentForm textarea').value='清書が終わったら教えてください。'"},
         {"to": T("コメントする"), "click": True},
         {"to": T("削除"), "do": "__dlgScroll('#ticketForm .tform-actions')", "click": True},
         {"to": "document.querySelector('#confirmDlg .confirm-ok')", "click": True},
     ],
-     "コメント・リンク・削除：「リンクをコピー」でそのチケットを直接開くリンクをコピーできます。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクがコピーされます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。",
-     "Comments, Links, Deletion: Copy Link copies a link that opens the ticket directly. Comments are posted at the bottom of the popup; clicking a comment number copies a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."),
+     "コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。",
+     "Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."),
     # ---- waiting ----
     ("waiting-actions", "waiting", "team", "waiting", [
         {"to": T("タスクを引き受ける"), "click": True},
@@ -840,7 +840,7 @@ EN_TEXT = {
     "+ プロジェクトを追加": "+ Add Project",
     "+ 子チケットを追加": "+ Add Subtask",
     "保存してBnderへ反映": "Save to Bnder",
-    "リンクをコピー": "Copy Link",
+    "リンクを共有": "Share Link",
     "清書が終わったら教えてください。":
         "Let me know when the cleanup is done.",
     "コメントする": "Comment",

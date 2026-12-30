@@ -4,10 +4,11 @@
 # ~/project-tracker) so DB/source are not web-downloadable. chmod +x.
 # Circle identifier is the numeric Discord guild ID (?circle=<guild_id>);
 # internal slugs are accepted as a backward-compatible alias. The ID is an
-# identifier only, not authentication. Discord login (optional) is enabled
+# identifier only, not authentication. Discord Activity auth is enabled
 # by DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET / SESSION_SECRET in
 # ~/project-tracker/.env (outside docroot, chmod 600); unset = login
-# disabled, anonymous viewing as before.
+# disabled (local use only). Viewing requires Activity auth as a
+# member of the server; browser login was abolished 2026-12-29.
 import os, sys
 HOME = os.environ.get("PROJECT_TRACKER_HOME", os.path.expanduser("~/project-tracker"))
 sys.path.insert(0, os.path.join(HOME, "backend"))
@@ -36,8 +37,13 @@ def wsgi(environ, start_response):
         headers["x-signature-ed25519"] = environ["HTTP_X_SIGNATURE_ED25519"]
     if environ.get("HTTP_X_SIGNATURE_TIMESTAMP"):
         headers["x-signature-timestamp"] = environ["HTTP_X_SIGNATURE_TIMESTAMP"]
+    if environ.get("HTTP_X_PT_SESSION"):
+        headers["x-pt-session"] = environ["HTTP_X_PT_SESSION"]
     if environ.get("HTTP_X_EDIT_TOKEN"):
         headers["x-edit-token"] = environ["HTTP_X_EDIT_TOKEN"]
+    if environ.get("HTTP_X_LAUNCH_RECORD_SECRET"):
+        headers["x-launch-record-secret"] = \
+            environ["HTTP_X_LAUNCH_RECORD_SECRET"]
     code, hdrs, obj = A.handle(method, path, q, headers, body)
     # obj is a dict (JSON) except file-open, which returns raw bytes
     # with its own Content-Type / Content-Disposition headers.

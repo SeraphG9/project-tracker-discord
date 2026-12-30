@@ -144,9 +144,26 @@ def _dashboard_body(circle, auth, sync):
         "bnder_configured": bool(members_mod.bnder_api_key(circle)),
     }
 
-def circles_payload():
-    """Circle list keyed by numeric guild ID."""
-    items = {CIRCLE_IDS[slug]: dict(info, slug=slug) for slug, info in CIRCLES.items()}
+def circles_payload(auth=None):
+    """Circle list keyed by numeric guild ID, limited to the
+    servers the logged-in person belongs to (all of them only
+    when login is disabled, i.e. a local/no-Discord deployment)."""
+    guilds = None
+    if auth is not None:
+        guilds = {str(g) for g in auth.get("guilds") or []}
+        # A linked main account's servers count for the person;
+        # the session only carries the logged-in account's list,
+        # so also keep circles whose roster knows the person.
+        person = canonical_id(auth.get("uid") or "")
+        if person:
+            for slug in CIRCLES:
+                for e in members_mod.member_roster(slug):
+                    if str(e.get("discord_id") or "") == person:
+                        guilds.add(CIRCLE_IDS[slug])
+                        break
+    items = {CIRCLE_IDS[slug]: dict(info, slug=slug)
+             for slug, info in CIRCLES.items()
+             if guilds is None or CIRCLE_IDS[slug] in guilds}
     return {"circles": items,
             "locked": CIRCLE_IDS[LOCKED_CIRCLE] if LOCKED_CIRCLE else None}
 

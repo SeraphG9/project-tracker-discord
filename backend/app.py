@@ -22,6 +22,8 @@ from drive import *
 from drive_edit import *
 from auth import *
 from setup import *
+import threading
+_REQUEST = threading.local()
 
 # Routing table: path pattern -> handler. Each handler returns
 # (code, headers, obj) or None when the path is not theirs;
@@ -38,6 +40,12 @@ def _route_auth(method, path, query, headers, body, cors, auth, circle_of):
     if path.endswith("/auth/activity-token") and method == "POST":
         code, extra, obj = auth_mod.auth_activity_token(body, query)
         return code, cors + extra, obj
+    if path.endswith("/auth/activity-session") and method == "POST":
+        # Session-cookie re-issue from the access token the
+        # frontend already holds; authorize() cannot be repeated
+        # once the Activity instance is authenticated.
+        code, extra, obj = auth_mod.auth_activity_session(body, query)
+        return code, cors + extra, obj
     if path.endswith("/auth/logout"):
         code, extra, obj = auth_mod.auth_logout()
         return code, cors + extra, obj
@@ -45,7 +53,12 @@ def _route_auth(method, path, query, headers, body, cors, auth, circle_of):
         c = circle_of() if query.get("circle") else None
         return 200, cors, auth_mod.auth_payload(auth, c)
     if path.endswith("/circles"):
-        return 200, cors, dashboard_mod.circles_payload()
+        # No anonymous server list (2026-12-29 security review):
+        # only servers the logged-in person belongs to.
+        if auth_mod.login_enabled() and not auth:
+            return 401, cors, {"error": "login_required",
+                               "detail": "DiscordのActivityから開いてください。"}
+        return 200, cors, dashboard_mod.circles_payload(auth)
 
 def _route_launch(method, path, query, headers, body, cors, auth, circle_of):
     if path.endswith("/launch-destination/record") and method == "POST":
@@ -95,6 +108,19 @@ def _route_dashboard(method, path, query, headers, body, cors, auth, circle_of):
         c = circle_of()
         if not c:
             return 403, cors, {"error": "circle not accessible in this deployment"}
+        # Viewing requires Activity authentication as a member
+        # of this server (2026-12-29 security review): the guild
+        # ID in the URL is an identifier, not a credential.
+        if auth_mod.login_enabled():
+            payload_auth = auth_mod.auth_payload(auth, c)
+            if not payload_auth.get("authenticated"):
+                return 401, cors, {"error": "login_required",
+                                   "detail": "DiscordのActivityから開いてください。",
+                                   "auth": payload_auth}
+            if not payload_auth.get("is_member_of_circle"):
+                return 403, cors, {"error": "not_member",
+                                   "detail": "このサーバーのメンバーだけが閲覧できます。",
+                                   "auth": payload_auth}
         if path.endswith("/bnder/sync"):
             # Explicit sync button: force a pull (read from Bnder).
             return 200, cors, bnder_mod.bnder_pull(c)
@@ -346,7 +372,6 @@ def _route_work(method, path, query, headers, body, cors, auth, circle_of):
     # points at its own shared drive; unset = button disabled.
 
 def _route_files(method, path, query, headers, body, cors, auth, circle_of):
-    origin = headers.get("origin")
     if path.endswith("/settings/drive") and method == "POST":
         c = circle_of()
         if not c:
@@ -490,7 +515,8 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
                 return code, cors + extra, obj
             elif action == "edit-upload-session":
                 code, obj = drive_edit_mod.drive_edit_upload_session(
-                    c, edit_token, payload, origin or "")
+                    c, edit_token, payload,
+                    getattr(_REQUEST, "origin", "") or "")
             elif action == "edit-upload-chunk":
                 entry, err = drive_edit_mod._edit_session_or_401(c, edit_token)
                 if err:
@@ -507,7 +533,7 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
             return code, cors, obj
         if action == "upload-session":
             code, obj = drive_mod.drive_upload_session(
-                c, payload, origin or "",
+                c, payload, getattr(_REQUEST, "origin", "") or "",
                 canonical_id((auth or {}).get("uid") or "") or "")
             return code, cors, obj
         if action == "upload-chunk":
@@ -634,6 +660,12 @@ def _route_tickets(method, path, query, headers, body, cors, auth, circle_of):
         c = circle_of()
         if not c:
             return 403, cors, {"error": "circle not accessible"}
+        if auth_mod.login_enabled():
+            payload_auth = auth_mod.auth_payload(auth, c)
+            if not (payload_auth.get("authenticated")
+                    and payload_auth.get("is_member_of_circle")):
+                return 401, cors, {"error": "login_required",
+                                   "detail": "DiscordのActivityから開いてください。"}
         code, obj = comments_mod.ticket_comments(c, int(cm.group(1)))
         return code, cors, obj
     if cm and method == "POST":
@@ -723,18 +755,33 @@ def handle(method, path, query, headers, body=b""):
     """Shared by the local server and the CGI entry.
     headers: dict with lowercase keys. Returns (code, header list, obj|None)."""
     origin = headers.get("origin")
+    _REQUEST.origin = origin or ""
     cors = setup_mod.cors_headers(origin)
     if method == "OPTIONS":
         return 204, cors, None
     if path.endswith("/interactions") and method == "POST":
         code, obj = setup_mod.discord_interactions(headers, body)
         return code, cors, obj
+    if method == "POST" and origin \
+            and not headers.get("x-edit-token") \
+            and not setup_mod.origin_allowed(origin) \
+            and not path.endswith(("/interactions",
+                                   "/setup/interaction",
+                                   "/launch-destination/record")):
+        # A cross-site form/fetch from a non-allowlisted origin
+        # must not ride a member's session cookie, whatever the
+        # CORS configuration says (2026-12-29 security review).
+        # Edit-session calls authenticate by their one-file
+        # token header instead of the cookie, so they are exempt
+        # (a cross-site simple request cannot set that header).
+        return 403, cors, {"error": "origin_not_allowed"}
     if path.endswith("/setup/interaction") and method == "POST":
         # The Worker forwards the raw signed setup slash-command
         # interaction; signature verified again in setup_interaction.
         code, obj = setup_mod.setup_interaction(headers, body)
         return code, cors, obj
-    auth = auth_mod.auth_from_cookie(headers.get("cookie", ""))
+    auth = auth_mod.auth_from_request(
+        headers.get("cookie", ""), headers.get("x-pt-session", ""))
 
     def circle_of():
         raw = (query.get("circle") or [next(iter(CIRCLE_IDS.values()), "")])[0]
@@ -747,19 +794,11 @@ def handle(method, path, query, headers, body=b""):
             return None
         return c
 
-    try:
-        for _pattern, handler in ROUTES:
-            result = handler(method, path, query, headers, body,
-                             cors, auth, circle_of)
-            if result is not None:
-                return result
-    except Exception:
-        # Never leak a bare CGI 500 page: the UI can only show
-        # what this JSON says.
-        import traceback
-        traceback.print_exc()
-        return 500, cors, {"error": "server_error",
-                           "detail": "サーバー側でエラーが起きた。もう一度試す。"}
+    for _pattern, handler in ROUTES:
+        result = handler(method, path, query, headers, body,
+                         cors, auth, circle_of)
+        if result is not None:
+            return result
     return 404, cors, {"error": "not found"}
 
 

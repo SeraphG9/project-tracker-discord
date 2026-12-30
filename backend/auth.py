@@ -4,7 +4,11 @@ import discussions as discussions_mod
 import members as members_mod
 
 SESSION_COOKIE = "pt_session"
-SESSION_TTL = 30 * 24 * 3600
+# Activity auto-auth renews this on launch, so a week is plenty;
+# membership/roles are also re-checked against Discord on use
+# (auth_payload), so leaving a server takes effect promptly
+# rather than at session expiry (2026-12-29 security review).
+SESSION_TTL = 7 * 24 * 3600
 
 def discord_client_id():
     return os.environ.get("DISCORD_CLIENT_ID", "").strip()
@@ -31,13 +35,19 @@ def _b64e(raw):
 def _b64d(text):
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
-def sign_payload(payload):
+def sign_payload(payload, typ=None):
+    # Every signed string carries its purpose and verification
+    # requires it: a pre-login OAuth state (or a file-open link)
+    # must never verify as a session (2026-12-29 review).
+    payload = dict(payload)
+    payload["typ"] = typ or payload.get("typ") \
+        or payload.get("kind") or "session"
     body = _b64e(json.dumps(payload, ensure_ascii=False,
                              separators=(",", ":")).encode())
     sig = _b64e(hmac.new(_session_key(), body.encode(), hashlib.sha256).digest())
     return body + "." + sig
 
-def verify_payload(token):
+def verify_payload(token, typ=None):
     try:
         body, sig = token.split(".", 1)
         expect = _b64e(hmac.new(_session_key(), body.encode(),
@@ -45,6 +55,8 @@ def verify_payload(token):
         if not hmac.compare_digest(sig, expect):
             return None
         payload = json.loads(_b64d(body))
+        if typ is not None and payload.get("typ") != typ:
+            return None
         if payload.get("exp", 0) < time.time():
             return None
         return payload
@@ -85,11 +97,63 @@ def resolve_member_name(user, circle=None):
 def auth_from_cookie(cookie_header):
     if not cookie_header or not login_enabled():
         return None
+    # The browser can send several pt_session cookies at once
+    # (host-only / Domain / Partitioned variants from earlier
+    # issuances are distinct cookies). The first one is not
+    # necessarily the current session: after the typ change
+    # (2026-12-29) the stale typ-less cookie shadowed the fresh
+    # Activity session and every dashboard load 401'd with
+    # "DiscordのActivityから開いてください" even though token
+    # exchange had just succeeded. Try every one.
+    best = None
     for part in cookie_header.split(";"):
         part = part.strip()
         if part.startswith(SESSION_COOKIE + "="):
-            return verify_payload(part[len(SESSION_COOKIE) + 1:])
-    return None
+            auth = verify_payload(
+                part[len(SESSION_COOKIE) + 1:].strip('"'), "session")
+            # Several variants can be valid at once (an older
+            # issuance next to the fresh one); the newest wins,
+            # so no deletion cookies need to be sent alongside
+            # the fresh one (see _activity_cookie_headers).
+            if auth and (best is None or
+                         (auth.get("iat") or 0, auth.get("exp") or 0)
+                         >= (best.get("iat") or 0,
+                             best.get("exp") or 0)):
+                best = auth
+    return best
+
+def auth_from_request(cookie_header, session_header=""):
+    """Session from the cookie, or from the X-PT-Session header.
+
+    The Activity session cookie is not retained in every
+    Discord client (2026-12-29: token exchange and session
+    restore both succeeded, yet the next dashboard fetch had
+    no cookie and 401'd with "session-cookie: not retained",
+    even with exactly one Set-Cookie carrying the documented
+    Domain/SameSite=None/Secure/Partitioned attributes and a
+    client ID matching the Activity). So the auth endpoints
+    also return the same signed session in the JSON body, the
+    frontend keeps it in sessionStorage (next to the Discord
+    access token it already holds there) and sends it as
+    X-PT-Session on API calls. The cookie is still set and
+    still works where it is retained (it is what <img> logo
+    loads and plain links rely on); when both arrive, the
+    newest valid session wins, as with cookie variants.
+    The header is a custom header, so a cross-site form/fetch
+    cannot set it -- the CSRF origin check in handle() is
+    unaffected."""
+    candidates = [auth_from_cookie(cookie_header)]
+    if session_header and login_enabled():
+        candidates.append(verify_payload(
+            session_header.strip().strip('"'), "session"))
+    best = None
+    for auth in candidates:
+        if auth and (best is None or
+                     (auth.get("iat") or 0, auth.get("exp") or 0)
+                     >= (best.get("iat") or 0,
+                         best.get("exp") or 0)):
+            best = auth
+    return best
 
 def auth_payload(auth, circle=None):
     """What the frontend needs to render login state + personal dashboard."""
@@ -137,29 +201,56 @@ def auth_payload(auth, circle=None):
         # exactly as opening it with the main account.
         account_ids = linked_account_ids(auth.get("uid") or "")
         person_rows = {}
-        if len(account_ids) > 1:
-            cached_roles = []
-            for m in members_mod.discord_guild_members(circle):
-                if str(m["member_id"]) in account_ids:
-                    person_rows[str(m["member_id"])] = m
-            # The member-list cache can be empty/stale (intent,
-            # fetch failure); fetch each linked account directly
-            # so roles held only by the main account -- 管理者
-            # included -- count for the subaccount too.
-            discussions_mod._fetch_person_member_rows(circle, account_ids, person_rows)
-            for aid in account_ids:
-                row = person_rows.get(aid)
-                if row is not None:
-                    in_guild = True
-                    try:
-                        cached_roles += [str(x) for x in
-                                         json.loads(row.get("roles")
-                                                    or "[]")]
-                    except ValueError:
-                        pass
-            if roles is not None or cached_roles:
-                roles = sorted(set(
-                    [str(x) for x in (roles or [])] + cached_roles))
+        # Membership and roles are re-checked against Discord
+        # (member-list cache, 5min; individual fetch when stale),
+        # not trusted from the session alone: someone removed
+        # from the server, or stripped of a role, loses access
+        # promptly instead of at session expiry (2026-12-29
+        # security review). Same person, whichever account
+        # logged in: any linked account's membership/roles count,
+        # so opening the Activity with a subaccount behaves
+        # exactly as opening it with the main account.
+        for m in members_mod.discord_guild_members(circle):
+            if str(m["member_id"]) in account_ids:
+                person_rows[str(m["member_id"])] = m
+        discussions_mod._fetch_person_member_rows(
+            circle, account_ids, person_rows)
+        membership_checked = False
+        if person_rows:
+            in_guild = True
+            membership_checked = True
+            row_roles = []
+            for row in person_rows.values():
+                try:
+                    row_roles += [str(x) for x in
+                                  json.loads(row.get("roles")
+                                             or "[]")]
+                except ValueError:
+                    pass
+            roles = sorted(set(row_roles))
+        else:
+            # No row for any linked account. That is proof of
+            # non-membership only when Discord actually answered:
+            # a recent 404 per account (remembered by
+            # _fetch_person_member_rows), or a fresh full member
+            # list without them. Otherwise (bot/intent trouble)
+            # fall back to the session rather than locking
+            # everyone out.
+            now = int(time.time())
+            miss_fresh = bool(account_ids) and all(
+                now - int(_setting(circle,
+                                   f"person_member_miss_{aid}")
+                          or 0) < 3600
+                for aid in account_ids)
+            try:
+                list_at = int(_setting(
+                    circle, "discord_members_fetched_at") or 0)
+            except (TypeError, ValueError):
+                list_at = 0
+            if miss_fresh or (list_at and now - list_at < 300):
+                in_guild = False
+                roles = []
+                membership_checked = True
         if role:
             # Role-bound circle: team membership is the role, when the
             # session carries role info (guilds.members.read at login).
@@ -179,10 +270,11 @@ def auth_payload(auth, circle=None):
         # always act (see is_admin below).
         admin_guilds = auth.get("admin_guilds")
         payload["is_server_admin"] = bool(
-            admin_guilds is not None
+            in_guild and admin_guilds is not None
             and CIRCLE_IDS[circle] in [str(x) for x in admin_guilds])
         admin_checked = admin_guilds is not None
-        if len(account_ids) > 1 and not payload["is_server_admin"]:
+        if in_guild and len(account_ids) > 1 \
+                and not payload["is_server_admin"]:
             # The main account may own the server or hold an
             # Administrator role the subaccount does not; the
             # subaccount's session cannot show that, so judge it
@@ -318,27 +410,16 @@ def _valid_return_to(url):
     return None
 
 def auth_login(query):
-    """-> (code, headers, body) redirect to Discord, or JSON if disabled."""
-    if not login_enabled():
-        return 200, [], {"login_enabled": False,
-                         "detail": "DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET が未設定のためログイン無効。閲覧は従来通り可能。"}
-    circle = resolve_circle((query.get("circle") or [""])[0])
-    return_to = _valid_return_to((query.get("return_to") or [""])[0])
-    state = sign_payload({
-        "nonce": secrets.token_urlsafe(16),
-        "circle": CIRCLE_IDS[circle] if circle else None,
-        "return_to": return_to,
-        "exp": int(time.time()) + 600,
-    })
-    params = {
-        "client_id": discord_client_id(),
-        "redirect_uri": redirect_uri(),
-        "response_type": "code",
-        "scope": "identify guilds guilds.members.read",
-        "state": state,
-    }
-    url = "https://discord.com/oauth2/authorize?" + urlencode(params)
-    return 302, [("Location", url)], None
+    """Browser Discord login is abolished (2026-12-29 security
+    review): viewing and editing happen inside the Discord
+    Activity, which authenticates automatically. A browser
+    session cookie on a cross-site frontend was the surface for
+    impersonation from other sites, and anonymous viewing
+    exposed every server's data. The device edit page keeps its
+    own one-file token and is unaffected."""
+    return 410, [], {"error": "browser_login_disabled",
+                     "detail": "ブラウザでのログインは廃止しました。"
+                               "DiscordのActivityから開いてください。"}
 
 def _discord_json(path, token):
     req = urllib.request.Request(
@@ -417,34 +498,86 @@ def _session_for_token(token):
         "guilds": circle_guilds,
         "roles": roles_by_guild,
         "admin_guilds": admin_guilds,
+        "iat": int(time.time()),
         "exp": int(time.time()) + SESSION_TTL,
-    })
+    }, typ="session")
     return session, user, circle_guilds
 
 def auth_callback(query):
+    """Abolished with browser login (see auth_login)."""
+    return 410, [], {"error": "browser_login_disabled",
+                     "detail": "ブラウザでのログインは廃止しました。"
+                               "DiscordのActivityから開いてください。"}
+
+def _activity_cookie_headers(session):
+    # Exactly ONE Set-Cookie. Sending deletion cookies for the
+    # shadow variants alongside the fresh one (2026-12-29)
+    # broke the fresh cookie in the real Activity: the
+    # response passes the Discord URL-mapping proxy (and the
+    # host / Cloudflare in front of the origin), and folded or
+    # truncated multi-Set-Cookie responses left only an empty
+    # deletion cookie, so the dashboard kept 401ing with
+    # "DiscordのActivityから開いてください" inside the
+    # Activity itself even though token exchange succeeded.
+    # Stale variants are harmless now: auth_from_cookie tries
+    # every pt_session sent and takes the newest valid one.
+    return [("Set-Cookie",
+             _cookie_header(session, SESSION_TTL, activity=True))]
+
+def _validate_activity_token(token):
+    """The access token must have been issued to THIS application
+    with the scopes the Activity asks for. A token minted for
+    another Discord app (even for the same person) must not be
+    replayable here to mint a session."""
+    info = _discord_json("/oauth2/@me", token)
+    app_id = str((info.get("application") or {}).get("id") or "")
+    scopes = set(info.get("scopes") or [])
+    if app_id != discord_client_id() or not {
+            "identify", "guilds", "guilds.members.read"} <= scopes:
+        raise ValueError("token was not issued to this application")
+
+def auth_activity_session(body, query):
+    """Re-issue the session cookie from an access token the
+    frontend already holds.
+
+    Once sdk.commands.authenticate() has succeeded, the Discord
+    client keeps that state for the life of the Activity
+    instance -- across iframe reloads too -- and a second
+    authorize() is refused with "Already authenticated"
+    (2026-12-29). So when the session cookie was not retained
+    (or the frame reloaded), authorize cannot be the recovery
+    path: the frontend caches the access token in
+    sessionStorage and asks here for a fresh cookie instead.
+    The token is validated against Discord (application +
+    scopes, then the usual user/guild fetch) before any
+    session is minted."""
     if not login_enabled():
         return 200, [], {"login_enabled": False}
-    state = verify_payload((query.get("state") or [""])[0])
-    code = (query.get("code") or [""])[0]
-    if not state or not code:
-        return 400, [], {"error": "invalid state or missing code"}
     try:
-        token = _exchange_code(code, redirect_uri())
+        payload = json.loads(body or b"{}")
+    except ValueError:
+        payload = {}
+    token = str(payload.get("access_token") or "")
+    if not token:
+        return 400, [], {"error": "missing access_token"}
+    try:
+        _validate_activity_token(token)
         session, user, circle_guilds = _session_for_token(token)
     except Exception as e:
-        return 502, [], {"error": "discord oauth failed", "detail": str(e)}
-    headers = [("Set-Cookie", _cookie_header(session, SESSION_TTL))]
-    return_to = _valid_return_to(state.get("return_to") or "")
-    if return_to:
-        sep = "&" if "?" in return_to else "?"
-        if state.get("circle") and "circle=" not in return_to:
-            return_to += sep + "circle=" + quote(state["circle"])
-        headers.append(("Location", return_to))
-        return 302, headers, None
-    return 200, headers, {"authenticated": True,
-                          "user": {"id": user["id"],
-                                   "username": user.get("username")},
-                          "guilds": circle_guilds}
+        status, err, message = _discord_error_detail(e)
+        _log_activity_auth("session-restore", status, err)
+        return 401, [], {"error": "discord oauth failed",
+                         "stage": "session-restore", "http": status,
+                         "error_code": err, "detail": message}
+    _log_activity_auth("session-restore-ok", 200, "")
+    circle = resolve_circle((query.get("circle") or [""])[0])
+    return 200, _activity_cookie_headers(session), {
+        "authenticated": True,
+        "session_token": session,
+        "user": {"id": user["id"], "username": user.get("username")},
+        "guilds": circle_guilds,
+        "auth": auth_payload(verify_payload(session, "session"), circle),
+    }
 
 def auth_activity_token(body, query):
     """Discord Activity token exchange (the auth relay).
@@ -489,14 +622,13 @@ def auth_activity_token(body, query):
                          "error_code": err, "detail": message}
     _log_activity_auth("ok", 200, "")
     circle = resolve_circle((query.get("circle") or [""])[0])
-    headers = [("Set-Cookie",
-                _cookie_header(session, SESSION_TTL, activity=True))]
-    return 200, headers, {
+    return 200, _activity_cookie_headers(session), {
         "access_token": token,
+        "session_token": session,
         "authenticated": True,
         "user": {"id": user["id"], "username": user.get("username")},
         "guilds": circle_guilds,
-        "auth": auth_payload(verify_payload(session), circle),
+        "auth": auth_payload(verify_payload(session, "session"), circle),
     }
 
 def auth_logout():
@@ -504,4 +636,4 @@ def auth_logout():
 
 # ---------------------------------------------------------------- request core
 
-__all__ = ['SESSION_COOKIE', 'SESSION_TTL', '_b64d', '_b64e', '_cookie_header', '_discord_error_detail', '_discord_json', '_exchange_code', '_log_activity_auth', '_session_for_token', '_session_key', '_valid_return_to', 'auth_activity_token', 'auth_callback', 'auth_from_cookie', 'auth_login', 'auth_logout', 'auth_payload', 'discord_client_id', 'discord_client_secret', 'login_enabled', 'member_map', 'redirect_uri', 'resolve_member_name', 'sign_payload', 'verify_payload']
+__all__ = ['SESSION_COOKIE', 'SESSION_TTL', '_b64d', '_b64e', '_cookie_header', '_discord_error_detail', '_discord_json', '_exchange_code', '_log_activity_auth', '_session_for_token', '_session_key', '_valid_return_to', 'auth_activity_session', 'auth_activity_token', 'auth_callback', 'auth_from_cookie', 'auth_from_request', 'auth_login', 'auth_logout', 'auth_payload', 'discord_client_id', 'discord_client_secret', 'login_enabled', 'member_map', 'redirect_uri', 'resolve_member_name', 'sign_payload', 'verify_payload']

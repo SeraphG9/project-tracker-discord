@@ -450,7 +450,7 @@ def drive_open_link(circle, fields, actor=None):
     return 200, {"url": url}
 
 def _drive_open_token_ok(circle, file_id, token):
-    payload = auth_mod.verify_payload(token or "")
+    payload = auth_mod.verify_payload(token or "", "file-open")
     return bool(payload and payload.get("kind") == "file-open"
                 and payload.get("circle") == circle
                 and payload.get("file_id") == file_id)

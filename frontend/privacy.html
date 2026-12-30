@@ -78,11 +78,11 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 
 <h2>4. Cookie等</h2>
 <p>本アプリはログイン状態を維持するため、<code>pt_session</code> というCookieを使用します。このCookieには、DiscordユーザーID、ユーザー名、表示名、アバターURL、対象サーバーID、対象サーバーでのロールID、有効期限が署名付きで含まれます。サーバー側に別途セッションストアは持ちません。</p>
-<p>Cookieの有効期間は最長30日です。本番環境では <code>HttpOnly</code>、<code>Secure</code>、<code>SameSite=None</code> を設定し、Discord Activity内では <code>Partitioned</code> とActivity用ドメインも設定します。ブラウザでCookieを削除またはブロックすると、編集や本人向け表示が利用できなくなる場合があります。</p>
+<p>Cookieの有効期間は最長7日です。本番環境では <code>HttpOnly</code>、<code>Secure</code>、<code>SameSite=None</code> を設定し、Discord Activity内では <code>Partitioned</code> とActivity用ドメインも設定します。ブラウザでCookieを削除またはブロックすると、編集や本人向け表示が利用できなくなる場合があります。</p>
 <p>また、古いセッションを更新したことを記録するため、ブラウザのsessionStorageを一時的に使用する場合があります。</p>
 
 <h2>5. 情報の公開範囲</h2>
-<p>本アプリの閲覧は、対象サークルを指定するURLを知っている人がブラウザから行える場合があります。そのため、チケット、担当者、組織図、議題などに入力した情報は、想定したメンバー以外にも見える可能性があります。パスワード、APIキー、住所、電話番号などの秘密情報や個人情報は入力しないでください。</p>
+<p>本アプリの閲覧にはDiscord Activityでの認証が必要で、対象サーバーのメンバーだけが閲覧できます。ブラウザ単体では閲覧できません。ただし、メンバーが画面を共有・転載する可能性はあるため、パスワード、APIキー、住所、電話番号などの秘密情報や個人情報は入力しないでください。</p>
 <p>編集、作成、削除などの操作は、Discordで認証され、対象サーバーに参加している利用者等に制限されます。権限の範囲はサーバーやロール設定により異なります。</p>
 
 <h2>6. 第三者への提供・外部サービスとの連携</h2>
@@ -158,7 +158,7 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 
 <h2>4. Cookies and Similar Technologies</h2>
 <p>The App uses a cookie named <code>pt_session</code> to maintain your signed-in state. It contains a signed record of your Discord user ID, username, display name, avatar URL, configured server IDs, role IDs in those servers, and an expiry time. There is no separate server-side session store.</p>
-<p>The cookie lasts for up to 30 days. In production it is set with <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=None</code>; inside the Discord Activity it also uses <code>Partitioned</code> and the Activity domain. If you delete or block cookies, editing and personalized views may not work.</p>
+<p>The cookie lasts for up to 7 days. In production it is set with <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=None</code>; inside the Discord Activity it also uses <code>Partitioned</code> and the Activity domain. If you delete or block cookies, editing and personalized views may not work.</p>
 <p>The App may also temporarily use sessionStorage to remember that an older session has been refreshed.</p>
 
 <h2>5. Visibility of Information</h2>

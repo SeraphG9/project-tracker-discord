@@ -253,9 +253,32 @@ async function dropOn(ev,targetId){
 // stops propagation, so the column never sees that drop).
 async function setTicketStatus(id,status){
   if(!canEdit()){showMessage(T[LANG].loginToEdit);return;}
+  const before=ticketById(id);
+  const prev=before?(before.status==='open'?'todo':before.status):null;
   try{await apiPost('/api/tickets/'+id+'/update',{status});
-    await reloadData();}
+    await reloadData();
+    // The card's 完了 button changes state in one press with no
+    // confirmation; offer an immediate undo (2026-12-29 review).
+    if(status==='done'&&prev&&prev!=='done')
+      showUndoToast(id,prev,before?titleOf(before):'');}
   catch(e){showMessage(T[LANG].failed+': '+e.message);}
+}
+let _undoTimer=null;
+function showUndoToast(id,prev,title){
+  const t=T[LANG];
+  document.querySelector('.undo-toast')?.remove();
+  const box=document.createElement('div');
+  box.className='undo-toast'; box.setAttribute('role','status');
+  box.innerHTML=`<span>${esc(t.markedDone.replace('%s',title))}</span>`
+    +`<button type="button">${esc(t.undo)}</button>`;
+  box.querySelector('button').onclick=async()=>{
+    box.remove();
+    try{await apiPost('/api/tickets/'+id+'/update',{status:prev});
+      await reloadData();}
+    catch(e){showMessage(T[LANG].failed+': '+e.message);}};
+  document.body.appendChild(box);
+  clearTimeout(_undoTimer);
+  _undoTimer=setTimeout(()=>box.remove(),8000);
 }
 async function dropOnColumn(ev,key){
   ev.preventDefault();ev.currentTarget.classList.remove('drop-target');
@@ -456,7 +479,9 @@ function ticketRow(t){
   const proj=DATA.projects.find(p=>p.id===t.project_id);
   const depth=depthOf(t);
   return `<div class="row" id="ticket-${t.id}" style="margin-left:${depth*22}px"${dragAttrs(t.id)}><div><div class="t">${depth?'↳ ':''}<button class="linklike" onclick="openDetail(${t.id})">${esc(titleOf(t))}</button> ${childrenLabel(t)}</div>
-    <div class="meta">${proj?`<button class="linklike" onclick="goProject('${esc(proj.id)}')">${esc(proj.name)}</button> ・ `:''}${esc(t.area||'')}${t.deliverable?' / '+esc(t.deliverable):''} ・ ${people(t)}${parentLabel(t)?' ・ '+parentLabel(t):''}</div></div>
+    <div class="meta">${[proj?`<button class="linklike" onclick="goProject('${esc(proj.id)}')">${esc(proj.name)}</button>`:'',
+      esc([t.area||'',t.deliverable||''].filter(Boolean).join(' / ')),
+      people(t),parentLabel(t)].filter(Boolean).join(' ・ ')}</div></div>
     <div class="right">${dateLabel(t)}<br><span class="muted">${esc(statusLabel(t.status))}</span></div></div>`;
 }
 // Render caps: 1000 tickets must not become 1000 DOM cards on
@@ -492,7 +517,7 @@ function board(list){
         // happen in the ticket popup (or by dragging columns).
         const actions=key==='done'?''
           : editBtn(`<button type="button" class="btn-small" onclick="event.stopPropagation();setTicketStatus(${t.id},'done')">${T[LANG].complete}</button>`);
-        return `<div class="kcard" role="button" tabindex="0" onclick="openDetail(${t.id})" onkeydown="if(event.key==='Enter')openDetail(${t.id})" style="margin-left:${depth*14}px"${dragAttrs(t.id)}><span class="t">${depth?'↳ ':''}${esc(titleOf(t))}</span>
+        return `<div class="kcard" role="button" tabindex="0" onclick="openDetail(${t.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDetail(${t.id})}" style="margin-left:${depth*14}px"${dragAttrs(t.id)}><span class="t">${depth?'↳ ':''}${esc(titleOf(t))}</span>
         <span class="meta">${people(t)}${childrenLabel(t)?' ・ '+childrenLabel(t):''}</span>
         ${parentLabel(t)?`<span class="meta">${parentLabel(t)}</span>`:''}
         <span class="meta">${dateLabel(t)}${tags.length?' '+tags.map(([cls,label])=>`<span class="tag ${cls}">${esc(label)}</span>`).join(''):''}</span>

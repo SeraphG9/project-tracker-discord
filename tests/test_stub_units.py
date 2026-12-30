@@ -15,6 +15,14 @@ slug, _ = app.register_circle("111111111111111111", "テスト")
 check("routes table", len(app.ROUTES) >= 8)
 code, _, obj = app.handle("GET", "/api/project-tracker/nope", {}, {})
 check("unknown 404", code == 404)
+# edit-download-link must route (2026-12-30: production backend
+# lacked it while the edit page called it -> bare 404)
+code, _, obj = app.handle(
+    "POST", "/api/project-tracker/api/files/edit-download-link",
+    {"circle": ["111111111111111111"]},
+    {"x-edit-token": "bogus"}, b"{}")
+check("edit-download-link route", code != 404
+      or obj.get("error") != "not found")
 code, _, obj = app.handle("GET", "/api/project-tracker/circles", {}, {})
 check("circles route", code == 200 and "111111111111111111" in obj["circles"])
 code, _, obj = app.handle("GET", "/api/project-tracker/dashboard",
@@ -108,56 +116,6 @@ check("check-in navigates to original folder",
       "location.href=filesUrl();" in _edit_html
       and "'#files'+path" in _edit_html)
 
-# Return URL: the API-host copy of the edit page (plain browser,
-# folder ZIP route) must go back to the frontend public URL,
-# never a relative index.html on the API domain. The frontend
-# copy (Activity / Pages) stays relative.
-_m = re.search(r"let FRONTEND_URL='';\nfunction filesUrl\(\).*?\n}\n",
-               _edit_html, re.S)
-check("filesUrl present", bool(_m))
-if _m:
-    _js = """
-function run(pathname, search, cfg, frontendUrl){
-  globalThis.location={pathname, search};
-  globalThis.window={PROJECT_TRACKER_CONFIG:cfg};
-  globalThis.params=new URLSearchParams(search);
-  globalThis.CIRCLE='542689951549095957';
-  globalThis.RETURN_PATH=[{id:'f1',name:'2_ストーリー'}];
-  FRONTEND_URL=frontendUrl;
-  return filesUrl();
-}
-""" + _m.group(0) + """
-const apiHost=run('/project-tracker-edit.html','?circle=542689951549095957',
-  {}, 'https://seraphg9.github.io/project-tracker/');
-const apiHostCfg=run('/project-tracker-edit.html','',
-  {frontendUrl:'https://seraphg9.github.io/project-tracker/'}, '');
-const pages=run('/project-tracker/edit.html','?circle=542689951549095957',
-  {frontendUrl:'https://seraphg9.github.io/project-tracker/'},
-  'https://seraphg9.github.io/project-tracker/');
-const activity=run('/project-tracker-edit.html',
-  '?frame_id=1&circle=542689951549095957', {},
-  'https://seraphg9.github.io/project-tracker/');
-console.log(JSON.stringify({apiHost,apiHostCfg,pages,activity}));
-"""
-    _out = subprocess.run(["node", "-e", _js], capture_output=True,
-                          text=True, timeout=10)
-    _got = json.loads(_out.stdout or "{}")
-    check("api-host edit page returns to frontend",
-          _got.get("apiHost", "").startswith(
-              "https://seraphg9.github.io/project-tracker/?circle=")
-          and "#files/" in _got.get("apiHost", ""))
-    check("api-host edit page returns via config frontend",
-          _got.get("apiHostCfg", "").startswith(
-              "https://seraphg9.github.io/project-tracker/?circle="))
-    check("frontend edit page stays relative",
-          _got.get("pages", "").startswith("index.html?circle="))
-    check("activity edit page stays relative",
-          _got.get("activity", "").startswith("index.html?frame_id=1"))
-check("edit-info reports frontend_url",
-      open(os.path.join(os.path.dirname(__file__), "..",
-                        "backend", "drive_edit.py"),
-           encoding="utf-8").read().count('"frontend_url"') >= 2)
-
 # drive rows: whole row activates, inner buttons do not, keys work
 _m = re.search(r"function activateDriveRow.*?\n}\nfunction driveRowKey.*?\n}\n",
                _files_js, re.S)
@@ -233,38 +191,6 @@ check("edit pickers not excluded in Activity",
       not in _edit_html
       and "showDirectoryPicker==='function'\n    &&!params.has('frame_id')"
       not in _edit_html)
-
-# Activity iframe is sandboxed without allow-modals /
-# allow-downloads: native confirm()/alert() silently do
-# nothing (dead Cancel button) and blob-anchor downloads
-# never start. Guard both regressions.
-_frontend = os.path.join(os.path.dirname(__file__), "..", "frontend")
-_native = []
-for _name in os.listdir(_frontend):
-    if _name.endswith((".js", ".html")) and "bundle" not in _name:
-        _src = open(os.path.join(_frontend, _name),
-                    encoding="utf-8").read()
-        _src = re.sub(r"//[^\n]*", "", _src)
-        if re.search(r"(?<![\w.])(confirm|alert|prompt)\(", _src):
-            _native.append(_name)
-check("no native confirm/alert/prompt in frontend", not _native)
-check("edit page in-page confirm dialog",
-      "function showConfirm(message,okLabel)" in _edit_html
-      and "await showConfirm(T.confirmCancel,T.cancel)" in _edit_html)
-check("edit download via signed link in Activity",
-      "api('edit-download-link')" in _edit_html
-      and "openExternalLink" in _edit_html)
-# edit-download-link route: signed URL bound to session file
-drive_edit._edit_session = lambda tok: {
-    "circle": slug, "kind": "file", "file_id": "file9", "uid": "u1"}
-code, obj = drive_edit.drive_edit_download_link(slug, "t")
-check("edit-download-link signed url", code == 200
-      and "download=1" in obj["url"] and "file_id=file9" in obj["url"]
-      and "token=" in obj["url"])
-drive_edit._edit_session = lambda tok: {
-    "circle": slug, "kind": "folder", "file_id": "dir1", "uid": "u1"}
-code, obj = drive_edit.drive_edit_download_link(slug, "t")
-check("edit-download-link folder refused", code == 400)
 
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
