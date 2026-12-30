@@ -17,27 +17,35 @@ function ticketForm(t,waitingId,forceNew,childrenHtml){
   // existing ticket only requires the title, so legacy tickets
   // without dates/project can still be edited.
   const req=isNew?' required':'', mark=isNew?reqMark():'';
-  return `<form id="ticketForm" class="tform" novalidate data-waiting="${waitingId||''}">
-    <label><span>${x.title}${reqMark()}</span><input name="title" required maxlength="1250" value="${esc(t.title)}"${dis}></label>
-    <label>${x.status}<select name="status"${dis}>
-      ${[['todo',x.stTodo],['in_progress',x.stDoing],['done',x.stDone]]
-        .map(([v,l])=>`<option value="${v}"${(t.status===v||(v==='todo'&&t.status==='open'))?' selected':''}>${l}</option>`).join('')}
-    </select></label>
-    <div class="tform-grid">
-      <label><span>${x.start}${mark}</span><input type="date" name="start_date" value="${esc(t.start_date||'')}"${dis}${req}></label>
-      <label><span>${x.end}${mark}</span><input type="date" name="end_date" value="${esc(t.end_date||'')}"${dis}${req}></label>
+  // Layout follows the Lychee Redmine issue form direction:
+  // subject full width, then a two-column attribute table
+  // (status/assignees/project on the left, dates/parent on
+  // the right), description below, subtasks after it.
+  return `<form id="ticketForm" class="tform ticket-form" novalidate data-waiting="${waitingId||''}">
+    <label class="tf-subject"><span>${x.title}${reqMark()}</span><input name="title" required maxlength="1250" value="${esc(t.title)}"${dis}></label>
+    <div class="tf-attrs">
+      <div class="tf-col">
+        <label><span>${x.status}</span><select name="status"${dis}>
+          ${[['todo',x.stTodo],['in_progress',x.stDoing],['done',x.stDone]]
+            .map(([v,l])=>`<option value="${v}"${(t.status===v||(v==='todo'&&t.status==='open'))?' selected':''}>${l}</option>`).join('')}
+        </select></label>
+        <label><span>${x.mainAssignee}</span><select name="main_assignee"${dis}><option value="">${x.noMain}</option>${mainExtra}${assigneeOptions(mainSel?[mainSel]:[],subSel)}</select></label>
+        ${projectField(t,dis,isNew)}
+        <label><span>${x.section} ${tip(bnderOn()?x.sectionNote:x.sectionNotePlain)}</span><select name="section_id"${dis}>${sectionOptions(t)}</select></label>
+      </div>
+      <div class="tf-col">
+        <label><span>${x.start}${mark}</span><input type="date" name="start_date" value="${esc(t.start_date||'')}"${dis}${req}></label>
+        <label><span>${x.end}${mark}</span><input type="date" name="end_date" value="${esc(t.end_date||'')}"${dis}${req}></label>
+        <div class="sub-field"><span class="field-label">${x.subAssignees} ${tip(bnderOn()?x.assigneeNote:x.assigneeNotePlain)}</span>
+          <div class="sub-field-body"><div id="subAssignees">${subSel.map((id,i)=>subAssigneeRow(id,[mainSel,...subSel.filter((_,j)=>j!==i)].filter(Boolean))).join('')}</div>
+          ${editBtn(`<button type="button" class="add-sub" data-action="add-sub">+ ${x.addSubAssignee}</button>`)}</div>
+        </div>
+        <label><span>${x.parent} ${tip(bnderOn()?x.parentNote:x.parentNotePlain)}</span><select name="parent_id"${dis}>${parentOptions(t)}</select></label>
+      </div>
     </div>
-    <label>${x.mainAssignee}<select name="main_assignee"${dis}><option value="">${x.noMain}</option>${mainExtra}${assigneeOptions(mainSel?[mainSel]:[],subSel)}</select></label>
-    <div class="sub-field"><span class="field-label">${x.subAssignees} ${tip(bnderOn()?x.assigneeNote:x.assigneeNotePlain)}</span>
-      <div id="subAssignees">${subSel.map((id,i)=>subAssigneeRow(id,[mainSel,...subSel.filter((_,j)=>j!==i)].filter(Boolean))).join('')}</div>
-      ${editBtn(`<button type="button" class="add-sub" data-action="add-sub">+ ${x.addSubAssignee}</button>`)}
-    </div>
-    ${projectField(t,dis,isNew)}
-    <label><span>${x.section} ${tip(bnderOn()?x.sectionNote:x.sectionNotePlain)}</span><select name="section_id"${dis}>${sectionOptions(t)}</select></label>
-    <label><span>${x.parent} ${tip(bnderOn()?x.parentNote:x.parentNotePlain)}</span><select name="parent_id"${dis}>${parentOptions(t)}</select></label>
+    ${t.description?`<div class="tf-desc-view"><span class="field-label">${x.description}</span><div class="md ticket-desc">${discordMarkdown(t.description)}</div></div>`:''}
+    ${canEdit()?`<label class="tf-desc"><span>${t.description?'':x.description}</span><textarea name="description" rows="4" maxlength="2000" aria-label="${esc(x.description)}"${dis}>${esc(t.description||'')}</textarea></label>`:`<textarea name="description" hidden>${esc(t.description||'')}</textarea>`}
     ${childrenHtml||''}
-    ${t.description?`<div><span class="field-label">${x.description}</span><div class="md ticket-desc">${discordMarkdown(t.description)}</div></div>`:''}
-    ${canEdit()?`<label>${t.description?'':x.description}<textarea name="description" rows="4" maxlength="2000" aria-label="${esc(x.description)}"${dis}>${esc(t.description||'')}</textarea></label>`:`<textarea name="description" hidden>${esc(t.description||'')}</textarea>`}
     <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${isNew?x.create:x.save}</button>`)}
          ${isNew?'':editBtn(`<button type="button" class="danger" onclick="deleteTicket(${t.id})">${x.del}</button>`)}
          <button type="button" onclick="closeDetail()">${x.close}</button></div>

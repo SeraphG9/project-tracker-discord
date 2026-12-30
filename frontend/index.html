@@ -751,6 +751,76 @@ dialog#detail::backdrop,dialog#confirmDlg::backdrop,dialog#previewDlg::backdrop{
   .row .right{justify-content:flex-start;text-align:left}
   .scopenav button{font-size:14px;padding:8px 10px}
 }
+/* Ticket edit form in the Lychee Redmine direction
+   (2026-12-30 user instruction): the issue sits in a pale
+   bordered box, labels are a right-aligned bold column,
+   attributes form a two-column table, subject and
+   description run full width, subtasks and history follow
+   below with ruled headings. Only the ticket popup is
+   restyled; other forms keep the call-sheet style. */
+dialog#detail:has(.ticket-form){max-width:980px;background:#fff;
+  border:1px solid #b8b8b8;border-radius:4px;padding:18px 22px 26px}
+dialog#detail:has(.ticket-form) .detail-head h2{
+  font-family:var(--sans);font-size:20px;font-weight:700;color:#333;
+  border-bottom:1px solid #d7d7d7;padding-bottom:8px}
+dialog#detail:has(.ticket-form) .detail-head .meta{margin:6px 0 12px}
+.ticket-form{background:#ffffdd;border:1px solid #d7d7d7;
+  padding:14px 16px 16px;gap:10px;font-size:13.5px}
+.ticket-form label,.ticket-form .sub-field,.ticket-form .tf-desc-view{
+  display:grid;grid-template-columns:128px minmax(0,1fr);
+  gap:4px 10px;align-items:start}
+.ticket-form label>span,.ticket-form .field-label{
+  text-align:right;font-weight:700;font-size:13px;color:#333;
+  padding-top:5px;line-height:1.4}
+.ticket-form input,.ticket-form textarea,.ticket-form select,
+.ticket-form .sub-row select{
+  background:#fff;border:1px solid #bbb;border-radius:3px;
+  padding:4px 6px;font-size:13.5px;min-height:28px;min-width:0;width:100%}
+.ticket-form textarea{min-height:96px}
+.ticket-form input:focus,.ticket-form textarea:focus,
+.ticket-form select:focus{border-color:var(--indigo)}
+.tf-attrs{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px;
+  border-top:1px solid #e3e3c8;border-bottom:1px solid #e3e3c8;
+  padding:10px 0}
+.tf-col{display:grid;gap:6px;align-content:start}
+.ticket-form .sub-field select{grid-column:2}
+.ticket-form .sub-field .tform-actions,
+.ticket-form .sub-field .project-editor{
+  grid-column:1/-1;margin-left:138px}
+.ticket-form .project-editor{background:#fff;border-color:#d7d7d7;padding:10px}
+.ticket-form .sub-field-body{display:grid;gap:6px;justify-items:start}
+.ticket-form .sub-field-body #subAssignees{width:100%}
+.ticket-form .add-sub,.ticket-form .sub-remove,
+.ticket-form .btn-small,.ticket-form .add-subtask{
+  border:1px solid #bbb;border-radius:3px;background:#f6f6f6;
+  min-height:26px;padding:2px 10px;font-size:12.5px}
+.ticket-form .add-sub:hover:not(:disabled),
+.ticket-form .btn-small:hover:not(:disabled),
+.ticket-form .add-subtask:hover{background:#e8eef4;border-color:var(--indigo);color:var(--ink)}
+.ticket-form .ticket-desc{background:#fff;border-color:#d7d7d7}
+.ticket-form .subtasks{border-top:1px solid #d7d7d7;margin-top:8px}
+.ticket-form .subtasks-head{
+  border-bottom:1px solid #d7d7d7;padding-bottom:4px}
+.ticket-form .subtasks h3,
+dialog#detail:has(.ticket-form) .comments h3{
+  font-family:var(--sans);font-size:15px;font-weight:700;color:#333}
+dialog#detail:has(.ticket-form) .comments h3{
+  border-bottom:1px solid #d7d7d7;padding-bottom:4px}
+.ticket-form .tform-actions{margin-top:6px}
+.ticket-form .tform-actions button{border-radius:3px;min-height:30px}
+dialog#detail:has(.ticket-form) .comments{border-top:none;margin-top:18px}
+dialog#detail:has(.ticket-form) .comment{
+  border-top:none;border-left:3px solid #d7d7d7;padding:6px 0 6px 12px;margin:10px 0}
+dialog#detail:has(.ticket-form) .comment-form textarea{
+  background:#fff;border:1px solid #bbb;border-radius:3px}
+@media(max-width:720px){
+  dialog#detail:has(.ticket-form){padding:14px 14px 20px}
+  .tf-attrs{grid-template-columns:1fr;gap:6px}
+  .ticket-form label,.ticket-form .sub-field,.ticket-form .tf-desc-view{
+    grid-template-columns:92px minmax(0,1fr)}
+  .ticket-form .sub-field .tform-actions,
+  .ticket-form .sub-field .project-editor{margin-left:102px}
+}
 </style></head><body>
 <header><h1>project-tracker</h1><img id="circleLogo" class="circle-logo" alt="" hidden><span class="circle" id="circleName"></span>
 <button id="langBtn" type="button" data-tip="Language / 言語" aria-label="Language / 言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.9 5.7 3.9 9S14.5 18.4 12 21c-2.5-2.6-3.9-5.7-3.9-9S9.5 5.6 12 3z"/></svg><span id="langLabel">English</span></button>
