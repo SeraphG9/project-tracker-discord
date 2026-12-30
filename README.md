@@ -118,7 +118,7 @@ DMリマインドの定期実行には `deploy/dm-reminders.py` をcron等で回
 `.github/workflows/` に2つのワークフローがあります。資格情報はリポジトリに書かず、GitHubのSecrets／Variablesに置きます（Settings → Secrets and variables → Actions）。
 
 - **CI**（`ci.yml`）: push／pull requestで、Python・JSの構文チェックとスタブ単体テスト（`tests/`）を実行します。Secretsは不要です
-- **Deploy**（`deploy.yml`）: `main`／`master` へのpush、または手動実行（workflow_dispatch）で、フロントエンド（`frontend/` の内容）をGitHub Pages配信リポジトリへpushし、バックエンドをSSH/rsyncで共有ホスティング（Mochahost等）へ配置します。同期するのはコードだけです。サーバー側の `data/`、`.env`、DBには触れません。バックエンド用必須Secretsが未設定の場合は、不足しているSecret名を表示して失敗します。フロントエンド用Secretが未設定の場合は、フロントエンドだけスキップしてバックエンドは配置します
+- **Deploy**（`deploy.yml`）: `main`／`master` へのpush、または手動実行（workflow_dispatch）で、フロントエンド（`frontend/` の内容）を、`PT_FRONTEND_DIR` を設定した場合はそのドキュメントルート（例: サブドメイン `project-tracker.example.com` のフォルダ。APIのCGI入口も `api/project-tracker/` へ配置するのでUIとAPIが同一オリジンになります）へSSH/rsyncし、並行してGitHub Pages配信リポジトリへもpushします。バックエンドはSSH/rsyncで共有ホスティング（Mochahost等）へ配置します。同期するのはコードだけです。サーバー側の `data/`、`.env`、DBには触れません。バックエンド用必須Secretsが未設定の場合は、不足しているSecret名を表示して失敗します。フロントエンド用Secretが未設定の場合は、フロントエンドだけスキップしてバックエンドは配置します
 
 ### 必須Secrets（Deploy用）
 
@@ -150,6 +150,7 @@ Deploy時に `frontend/config.js` を以下のVariablesから生成します。�
 | `PT_EDIT_PAGE_URL` | 編集セッションページのURL |
 | `PT_DISCORD_CLIENT_ID` | DiscordアプリケーションID |
 | `PT_NO_WAITING_CIRCLES` | 「担当依頼中」を出さないサーバーのguild ID（カンマ区切り） |
+| `PT_FRONTEND_DIR` | フロントエンド配置先ドキュメントルート（例: `project-tracker.example.com`。相対パスはホーム直下として扱います）。設定した場合のみ、そのフォルダへ `frontend/` と `api/project-tracker/` のCGI入口を配置します |
 | `PT_FRONTEND_REPO` | GitHub Pages配信リポジトリ（`owner/repo` 形式。未設定の場合は `<このリポジトリのowner>/project-tracker`）。`frontend/` の内容がそのリポジトリのルートへ同期されます |
 
 フロントエンドは、このリポジトリではなくPages配信リポジトリ側でGitHub Pagesを有効化してください（配信リポジトリの Settings → Pages）。

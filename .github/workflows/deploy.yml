@@ -1,8 +1,11 @@
 name: Deploy
 
-# Deploys the frontend by pushing frontend/ to the repository that
-# serves GitHub Pages (PT_FRONTEND_REPO), and the backend to a
-# shared-hosting server (e.g. Mochahost) over SSH/rsync.
+# Deploys the frontend to the shared-hosting document root named
+# by PT_FRONTEND_DIR (e.g. a subdomain such as
+# project-tracker.example.com) over SSH/rsync, and in parallel to
+# the repository that serves GitHub Pages (PT_FRONTEND_REPO) while
+# the Discord Activity URL mapping still points there. The backend
+# goes to the same shared-hosting server over SSH/rsync.
 # Only code is synced: the server-side data/ directory, .env and
 # databases are never touched. See README "CI/CD" for the list of
 # required Secrets / Variables.
@@ -52,6 +55,10 @@ jobs:
     env:
       FRONTEND_REPO_TOKEN: ${{ secrets.FRONTEND_REPO_TOKEN }}
       PT_FRONTEND_REPO: ${{ vars.PT_FRONTEND_REPO }}
+      PT_FRONTEND_DIR: ${{ vars.PT_FRONTEND_DIR }}
+      MOCHAHOST_HOST: ${{ secrets.MOCHAHOST_HOST }}
+      MOCHAHOST_USER: ${{ secrets.MOCHAHOST_USER }}
+      MOCHAHOST_PORT: ${{ secrets.MOCHAHOST_PORT }}
     steps:
       - uses: actions/checkout@v4
 
@@ -133,6 +140,58 @@ jobs:
             git push
             echo "Frontend deployed to ${repo}."
           fi
+
+      - name: Sync frontend to the subdomain document root
+        if: steps.token.outputs.skip == 'false' && env.PT_FRONTEND_DIR != ''
+        env:
+          MOCHAHOST_SSH_KEY: ${{ secrets.MOCHAHOST_SSH_KEY }}
+          MOCHAHOST_KNOWN_HOSTS: ${{ secrets.MOCHAHOST_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$MOCHAHOST_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          port="${MOCHAHOST_PORT:-22}"
+          if [ -n "$MOCHAHOST_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$MOCHAHOST_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$port" "$MOCHAHOST_HOST" >> ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+          case "$PT_FRONTEND_DIR" in
+            "~/"*) PT_FRONTEND_DIR="/home/$MOCHAHOST_USER/${PT_FRONTEND_DIR#~/}" ;;
+            "~")   PT_FRONTEND_DIR="/home/$MOCHAHOST_USER" ;;
+            /*)    ;;
+            *)     PT_FRONTEND_DIR="/home/$MOCHAHOST_USER/$PT_FRONTEND_DIR" ;;
+          esac
+          ssh_opts="-i ~/.ssh/id_deploy -p $port -o IdentitiesOnly=yes"
+          remote="$MOCHAHOST_USER@$MOCHAHOST_HOST"
+          ssh $ssh_opts "$remote" \
+            "mkdir -p '$PT_FRONTEND_DIR/api/project-tracker'"
+          # No --delete at the document root: cPanel keeps its own
+          # .htaccess/.user.ini there. The API CGI under
+          # api/project-tracker/ serves the same backend on this
+          # origin, so UI and API are same-origin.
+          rsync -az --checksum \
+            --exclude '.htaccess' --exclude '.user.ini' \
+            --exclude 'php.ini' --exclude 'cgi-bin/' \
+            --exclude 'api/' \
+            -e "ssh $ssh_opts" \
+            frontend/ "$remote:$PT_FRONTEND_DIR/"
+          rsync -az -e "ssh $ssh_opts" \
+            deploy/project-tracker.cgi \
+            "$remote:$PT_FRONTEND_DIR/api/project-tracker/project-tracker.cgi"
+          ssh $ssh_opts "$remote" \
+            "chmod +x '$PT_FRONTEND_DIR/api/project-tracker/project-tracker.cgi'; \
+             test -f '$PT_FRONTEND_DIR/api/project-tracker/.htaccess' || \
+             printf '%s\n' 'Options +ExecCGI' \
+               'AddHandler cgi-script .cgi' \
+               'DirectoryIndex project-tracker.cgi' \
+               'RewriteEngine On' \
+               'RewriteCond %{REQUEST_FILENAME} !-f' \
+               'RewriteRule ^(.*)$ project-tracker.cgi/\$1 [L,QSA]' \
+               > '$PT_FRONTEND_DIR/api/project-tracker/.htaccess'"
+          echo "Frontend deployed to $PT_FRONTEND_DIR."
 
   deploy-backend:
     needs: check-secrets
