@@ -99,6 +99,17 @@ jobs:
           print("config.js generated")
           PYEOF
 
+      - name: Stamp frontend version
+        if: steps.token.outputs.skip == 'false'
+        run: |
+          # The loader cache-busts JS by version.json; forgetting
+          # to bump it by hand served the previous build in the
+          # Activity (2026-12-30: comment attachments looked
+          # unfinished). Always stamp it here instead.
+          TZ=Asia/Tokyo date +'{"version": "%Y%m%d%H%M"}' \
+            > frontend/version.json
+          cat frontend/version.json
+
       - name: Push frontend to the GitHub Pages repository
         if: steps.token.outputs.skip == 'false'
         run: |

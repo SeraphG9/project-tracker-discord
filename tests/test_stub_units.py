@@ -468,6 +468,10 @@ check("destination picker common",
           os.path.dirname(__file__), "..", "frontend",
           "files.js")).read()
       and "saveAttachmentToDrive" in _ticket_js)
+check("deploy stamps frontend version",
+      "Stamp frontend version" in open(os.path.join(
+          os.path.dirname(__file__), "..", ".github",
+          "workflows", "deploy.yml")).read())
 check("save button label plain",
       "save:'保存'" in _i18n_js and "save:'Save'" in _i18n_js
       and "保存してBnderへ反映" not in _i18n_js)
