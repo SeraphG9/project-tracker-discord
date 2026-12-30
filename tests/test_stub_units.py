@@ -644,6 +644,80 @@ check("picker folder click navigates until confirm",
       and "getBoundingClientRect" not in _picker
       and "destConfirm" in _picker
       and "このフォルダで決定" in _i18n_js)
+# Comment attachment names preview like the file tab
+# (2026-12-30 user instruction), with an explicit Download
+# button beside them; formats only Drive conversion could
+# render keep downloading.
+check("attachment name previews, download button separate",
+      'onclick="openCommentAttachment(this)"' in _ticket_js
+      and 'onclick="downloadCommentAttachment(${a.id})">'
+          '${T[LANG].downloadFile}</button>' in _ticket_js
+      and "function openFilePreview" in _files_js
+      and "previewDriveFile" in _files_js
+      and "previewCommentAttachment" in _files_js)
+_m = re.search(
+    r"function attachmentPreviewKind.*?\n}\n"
+    r"const ATTACHMENT_BLOB_TYPES=.*?\};\n"
+    r"function openCommentAttachment.*?\n}\n",
+    _files_js, re.S)
+check("attachment preview handlers present", bool(_m))
+if _m:
+    _js = """
+const calls=[];
+const previewKind=(n,m)=>{
+  const ext=(n.split('.').pop()||'').toLowerCase();
+  return {png:'image',pdf:'pdf',txt:'text',docx:'docx',
+    doc:'docx',xlsx:'xlsx',ods:'xlsx',pptx:'pptx',ppt:'pptx',
+    blend:'',exe:''}[ext]||'';};
+const downloadCommentAttachment=id=>calls.push(['dl',id]);
+const previewCommentAttachment=btn=>calls.push(['pv',btn.dataset.id]);
+""" + _m.group(0) + """
+for(const [id,name] of [['1','a.png'],['2','b.pdf'],['3','c.txt'],
+    ['4','d.docx'],['5','e.doc'],['6','f.xlsx'],['7','g.ods'],
+    ['8','h.pptx'],['9','i.ppt'],['10','j.blend'],['11','k.exe']])
+  openCommentAttachment({dataset:{id,name}});
+console.log(JSON.stringify(calls));
+"""
+    _out = subprocess.run(["node", "-e", _js], capture_output=True,
+                          text=True, timeout=10)
+    _got = json.loads(_out.stdout or "[]")
+    check("attachment click preview vs download",
+          _got == [["pv", "1"], ["pv", "2"], ["pv", "3"],
+                   ["pv", "4"], ["dl", "5"], ["pv", "6"],
+                   ["pv", "7"], ["pv", "8"], ["dl", "9"],
+                   ["dl", "10"], ["dl", "11"]])
+# .pptx simplified view: slide text extracted from the zip
+# (deflated entries, as Office writes them).
+import io as _io, zipfile as _zipfile, base64 as _b64mod
+_buf = _io.BytesIO()
+with _zipfile.ZipFile(_buf, "w", _zipfile.ZIP_DEFLATED) as _z:
+    _z.writestr("ppt/slides/slide1.xml",
+                "<p:sld><a:p><a:r><a:t>題名 &amp; 副題</a:t></a:r>"
+                "</a:p><a:p><a:r><a:t>本文</a:t></a:r></a:p></p:sld>")
+    _z.writestr("ppt/slides/slide2.xml",
+                "<p:sld><a:p><a:r><a:t>2枚目</a:t></a:r></a:p></p:sld>")
+_m = re.search(
+    r"async function unzipEntry.*?\n}\n"
+    r"const xmlUnescape=.*?\n"
+    r"async function pptxSlideTexts.*?\n}\n",
+    _files_js, re.S)
+check("pptx extraction present", bool(_m))
+if _m:
+    _js = _m.group(0) + """
+(async()=>{
+  const buf=Buffer.from(process.argv[1],'base64');
+  const slides=await pptxSlideTexts(
+    buf.buffer.slice(buf.byteOffset,
+                     buf.byteOffset+buf.byteLength));
+  console.log(JSON.stringify(slides));
+})();
+"""
+    _out = subprocess.run(
+        ["node", "-e", _js,
+         _b64mod.b64encode(_buf.getvalue()).decode()],
+        capture_output=True, text=True, timeout=10)
+    _got = json.loads(_out.stdout or "[]")
+    check("pptx slide texts", _got == ["題名 & 副題\n本文", "2枚目"])
 check("deploy stamps frontend version",
       "Stamp frontend version" in open(os.path.join(
           os.path.dirname(__file__), "..", ".github",

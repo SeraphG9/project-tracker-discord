@@ -287,6 +287,12 @@ async function previewText(ctx,blob){
       +`<p class="muted">${t.previewTruncated}</p>`;
     return;
   }
+  // Comment attachments are view-only here (editing one goes
+  // through Replace on the comment, not Save to Drive).
+  if(ctx.readonlyText){
+    body.innerHTML=`<pre class="preview-text">${esc(text)}</pre>`;
+    return;
+  }
   body.innerHTML=`<textarea class="preview-editor" spellcheck="false">${esc(text)}</textarea>`
     +`<div class="preview-save-row"><button type="button" class="btn-small" id="previewSaveBtn">${t.saveToDrive}</button>`
     +`<span class="muted" id="previewSaveState"></span></div>`;
@@ -341,70 +347,158 @@ async function previewMedia(ctx,blob){
     body.innerHTML=`<video class="preview-media" controls playsinline src="${PREVIEW_URL}"></video>`;
 
 }
-async function previewDriveFile(el){
-  const t=T[LANG], id=el.dataset.id, name=el.dataset.name||'file';
-  const mime=el.dataset.mime||'', size=Number(el.dataset.size||0);
-  const kind=previewKind(name,mime);
-  if(!kind) return;
+// One preview dialog for both the file tab and comment
+// attachments (2026-12-30 user instruction: clicking a comment
+// attachment's name previews it, the same as the file tab,
+// instead of downloading). The caller supplies the note, the
+// header actions and how the bytes are fetched/rendered; the
+// dialog, the 100MB preview limit and the error display are
+// shared so the two cannot drift apart.
+async function openFilePreview(opts){
+  const t=T[LANG], name=opts.name||'file';
+  const size=Number(opts.size||0);
   const d=$('#previewDlg');
   const head=`<div class="preview-head"><div><div class="t">${esc(name)}</div>`
-    +`<div class="meta">${esc(fmtModified(el.dataset.modified))}`
+    +`<div class="meta">${esc(fmtModified(opts.modified))}`
     +(size?' ・ '+fmtSize(size):'')+`</div></div>`
     +`<div class="right">`
-    +`<button type="button" class="btn-small" id="previewEditBtn">${t.editOnDevice}</button>`
-    +`<button type="button" class="btn-small" id="previewDlBtn">${t.downloadFile}</button>`
-    +(el.dataset.link?`<button type="button" class="btn-small" id="previewDriveBtn">${t.openInDrive}</button>`:'')
+    +(opts.actions||[]).map((a,i)=>
+      `<button type="button" class="btn-small" data-preview-action="${i}">${a.label}</button>`).join('')
     +`<button type="button" class="btn-small" id="previewCloseBtn">${t.close}</button>`
     +`</div></div>`
-    +`<p class="muted preview-note">${kind==='text'?t.textEditNote
-      :(kind==='docx'||kind==='xlsx'||kind==='pptx')?t.officePreviewNote
-      :mime.startsWith('application/vnd.google-apps.')?t.googlePreviewNote
-      :t.previewEditNote}</p>`;
-  d.innerHTML=head+`<div class="preview-body"><p class="muted">${(kind==='docx'||kind==='xlsx'||kind==='pptx')?t.previewConverting:t.previewLoading}</p></div>`;
+    +`<p class="muted preview-note">${opts.note||''}</p>`;
+  d.innerHTML=head+`<div class="preview-body"><p class="muted">${opts.loadingText||t.previewLoading}</p></div>`;
   document.documentElement.classList.add('modal-open');
   if(!d.open)d.showModal();
   d.querySelector('#previewCloseBtn').onclick=closePreview;
-  d.querySelector('#previewEditBtn').onclick=()=>{
-    closePreview(); editDriveFileOnDevice(el);};
-  const driveBtn=d.querySelector('#previewDriveBtn');
-  if(driveBtn)driveBtn.onclick=async()=>{
-    try{await openExternal(el.dataset.link);}
-    catch(e){await showMessage(t.failed+': '+e.message);}};
-  d.querySelector('#previewDlBtn').onclick=async()=>{
-    try{await downloadDriveFile(id);}
-    catch(e){await showMessage(t.failed+': '+e.message);}};
+  (opts.actions||[]).forEach((a,i)=>{
+    d.querySelector(`[data-preview-action="${i}"]`).onclick=async()=>{
+      try{await a.onClick();}
+      catch(e){await showMessage(t.failed+': '+e.message);}};});
   d.oncancel=ev=>{ev.preventDefault();closePreview();};
   d.onclick=ev=>{
     const r=d.getBoundingClientRect();
     if(ev.clientX<r.left||ev.clientX>r.right
        ||ev.clientY<r.top||ev.clientY>r.bottom) closePreview();};
   const body=d.querySelector('.preview-body');
-  if(size>100*1024*1024){
-    body.innerHTML=`<p class="muted">${t.previewTooLarge}</p>`;return;}
   const token=++PREVIEW_TOKEN;
   const alive=()=>d.open&&token===PREVIEW_TOKEN;
-  const fetchPreview=async mode=>{
-    const res=await fetch(API_BASE+'/api/files/open?circle='
-      +encodeURIComponent(CIRCLE)+'&file_id='
-      +encodeURIComponent(id)+'&preview='+mode,
-      {credentials:'include'});
-    if(!res.ok){
-      const data=await res.json().catch(()=>({}));
-      throw new Error(data.detail||data.error||res.status);}
-    return {blob:await res.blob(),
-      mode:res.headers.get('x-pt-preview')||''};};
+  if(size>100*1024*1024){
+    body.innerHTML=`<p class="muted">${opts.tooLargeText||t.previewTooLarge}</p>`;return;}
   try{
-    const ctx={t,el,id,name,mime,kind,body,alive,fetchPreview};
-    if(kind==='docx'||kind==='xlsx'||kind==='pptx'){
-      await previewOffice(ctx); return;
-    }
-    const {blob}=await fetchPreview('1');
-    if(!alive())return;
-    if(kind==='text'){ await previewText(ctx,blob); return; }
-    await previewMedia(ctx,blob);
+    await opts.render({t,body,alive,
+      fetchPreview:opts.fetchPreview});
   }catch(e){
     if(alive())body.innerHTML=`<p class="muted">${esc(t.failed)}: ${esc(e.message)}</p>`;
   }
+}
+async function previewDriveFile(el){
+  const t=T[LANG], id=el.dataset.id, name=el.dataset.name||'file';
+  const mime=el.dataset.mime||'';
+  const kind=previewKind(name,mime);
+  if(!kind) return;
+  const actions=[
+    {label:t.editOnDevice,onClick:()=>{
+      closePreview(); editDriveFileOnDevice(el);}},
+    {label:t.downloadFile,onClick:()=>downloadDriveFile(id)}];
+  if(el.dataset.link)
+    actions.push({label:t.openInDrive,
+      onClick:()=>openExternal(el.dataset.link)});
+  await openFilePreview({
+    name,size:el.dataset.size,modified:el.dataset.modified,
+    note:kind==='text'?t.textEditNote
+      :(kind==='docx'||kind==='xlsx'||kind==='pptx')?t.officePreviewNote
+      :mime.startsWith('application/vnd.google-apps.')?t.googlePreviewNote
+      :t.previewEditNote,
+    loadingText:(kind==='docx'||kind==='xlsx'||kind==='pptx')
+      ?t.previewConverting:t.previewLoading,
+    actions,
+    fetchPreview:async mode=>{
+      const res=await fetch(API_BASE+'/api/files/open?circle='
+        +encodeURIComponent(CIRCLE)+'&file_id='
+        +encodeURIComponent(id)+'&preview='+mode,
+        {credentials:'include'});
+      if(!res.ok){
+        const data=await res.json().catch(()=>({}));
+        throw new Error(data.detail||data.error||res.status);}
+      return {blob:await res.blob(),
+        mode:res.headers.get('x-pt-preview')||''};},
+    render:async({body,alive,fetchPreview})=>{
+      const ctx={t,el,id,name,mime,kind,body,alive,fetchPreview};
+      if(kind==='docx'||kind==='xlsx'||kind==='pptx'){
+        await previewOffice(ctx); return;
+      }
+      const {blob}=await fetchPreview('1');
+      if(!alive())return;
+      if(kind==='text'){ await previewText(ctx,blob); return; }
+      await previewMedia(ctx,blob);
+    }});
+}
+// Comment attachments preview with the file tab's kinds, minus
+// the formats only Drive conversion could render (.doc/.odt/
+// .rtf/.ppt/.odp): those keep downloading, as do executables
+// and anything else the file tab cannot preview either.
+function attachmentPreviewKind(name){
+  const kind=previewKind(name||'','');
+  const ext=((name||'').split('.').pop()||'').toLowerCase();
+  if(kind==='docx'&&ext!=='docx') return '';
+  if(kind==='pptx'&&ext!=='pptx') return '';
+  if(kind==='xlsx'&&!['xlsx','xls','ods'].includes(ext)) return '';
+  return kind;
+}
+const ATTACHMENT_BLOB_TYPES={
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',
+  gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',
+  bmp:'image/bmp',avif:'image/avif',ico:'image/x-icon',
+  mp3:'audio/mpeg',wav:'audio/wav',wave:'audio/wav',
+  ogg:'audio/ogg',oga:'audio/ogg',m4a:'audio/mp4',
+  aac:'audio/aac',flac:'audio/flac',opus:'audio/opus',
+  mp4:'video/mp4',webm:'video/webm',m4v:'video/mp4',
+  mov:'video/quicktime',ogv:'video/ogg',pdf:'application/pdf'};
+function openCommentAttachment(btn){
+  const name=btn.dataset.name||'file';
+  if(!attachmentPreviewKind(name)){
+    downloadCommentAttachment(btn.dataset.id); return;
+  }
+  previewCommentAttachment(btn);
+}
+async function previewCommentAttachment(btn){
+  const t=T[LANG], aid=btn.dataset.id, name=btn.dataset.name||'file';
+  const kind=attachmentPreviewKind(name);
+  if(!kind) return;
+  const ticketId=OPEN_TICKET;
+  await openFilePreview({
+    name,size:btn.dataset.size,
+    note:(kind==='docx'||kind==='xlsx'||kind==='pptx')
+      ?t.previewFallbackNote:t.attachmentPreviewNote,
+    tooLargeText:t.previewTooLargeDownload,
+    actions:[{label:t.downloadFile,
+      onClick:()=>downloadCommentAttachment(aid)}],
+    fetchPreview:async()=>{
+      const res=await fetch(API_BASE+'/api/tickets/'+ticketId
+        +'/comments/attachments/'+aid+'?circle='
+        +encodeURIComponent(CIRCLE),{credentials:'include'});
+      if(!res.ok){
+        const data=await res.json().catch(()=>({}));
+        throw new Error(data.detail||data.error||res.status);}
+      // The download endpoint serves octet-stream on purpose;
+      // re-wrap with the type the extension implies so the
+      // media elements accept the blob.
+      const ext=(name.split('.').pop()||'').toLowerCase();
+      const blob=await res.blob();
+      return {blob:new Blob([blob],
+        {type:ATTACHMENT_BLOB_TYPES[ext]||blob.type}),mode:''};},
+    render:async({body,alive,fetchPreview})=>{
+      const ctx={t,el:btn,id:aid,name,mime:'',kind,body,alive,
+        fetchPreview,readonlyText:true};
+      const {blob}=await fetchPreview();
+      if(!alive())return;
+      if(kind==='docx'||kind==='xlsx'||kind==='pptx'){
+        await renderOfficePreview(kind,blob,body); return;
+      }
+      if(kind==='text'){ await previewText(ctx,blob); return; }
+      await previewMedia(ctx,blob);
+    }});
 }
 // PDF rendering with bundled PDF.js (Apache-2.0, vendor/):
 // the browser's built-in PDF viewer (blob-URL iframe/embed)
@@ -531,8 +625,84 @@ function loadVendorLib(name,globalName){
     document.body.appendChild(sc);});
   return _libLoaded[name];
 }
+// Minimal zip reader for .pptx slide text (comment
+// attachments have no Drive conversion to lean on, so the
+// simplified view is the slides' text). Stored and deflated
+// entries only, which is what Office writes.
+async function unzipEntry(buf,want){
+  const v=new DataView(buf), u8=new Uint8Array(buf);
+  let eocd=-1;
+  for(let i=buf.byteLength-22;i>=0&&i>buf.byteLength-22-65536;i--)
+    if(v.getUint32(i,true)===0x06054b50){eocd=i;break;}
+  if(eocd<0) throw new Error('zip');
+  const count=v.getUint16(eocd+10,true);
+  let off=v.getUint32(eocd+16,true);
+  const dec=new TextDecoder();
+  for(let n=0;n<count;n++){
+    if(v.getUint32(off,true)!==0x02014b50) break;
+    const method=v.getUint16(off+10,true);
+    const compSize=v.getUint32(off+20,true);
+    const nameLen=v.getUint16(off+28,true);
+    const extraLen=v.getUint16(off+30,true);
+    const commentLen=v.getUint16(off+32,true);
+    const localOff=v.getUint32(off+42,true);
+    const entryName=dec.decode(
+      u8.subarray(off+46,off+46+nameLen));
+    if(want(entryName)){
+      const lNameLen=v.getUint16(localOff+26,true);
+      const lExtraLen=v.getUint16(localOff+28,true);
+      const start=localOff+30+lNameLen+lExtraLen;
+      const comp=u8.subarray(start,start+compSize);
+      let data;
+      if(method===0) data=comp;
+      else if(method===8){
+        const stream=new Blob([comp]).stream()
+          .pipeThrough(new DecompressionStream('deflate-raw'));
+        data=new Uint8Array(
+          await new Response(stream).arrayBuffer());
+      }else throw new Error('zip');
+      return {name:entryName,data};
+    }
+    off+=46+nameLen+extraLen+commentLen;
+  }
+  return null;
+}
+const xmlUnescape=s=>s.replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g,
+  (m,e)=>{
+    if(e[0]==='#'){
+      const code=e[1]==='x'||e[1]==='X'
+        ?parseInt(e.slice(2),16):parseInt(e.slice(1),10);
+      return Number.isFinite(code)?String.fromCodePoint(code):m;
+    }
+    return {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[e]||m;});
+async function pptxSlideTexts(buf){
+  const names=[];
+  // Slide order comes from the file names (slide1, slide2, …);
+  // collect them with a first pass over the directory names by
+  // asking unzipEntry for each candidate in turn.
+  for(let i=1;i<=500;i++){
+    const entry=await unzipEntry(buf,
+      n=>n==='ppt/slides/slide'+i+'.xml');
+    if(!entry) break;
+    const xml=new TextDecoder().decode(entry.data);
+    const paras=xml.split(/<\/a:p>/).map(p=>{
+      const runs=[...p.matchAll(/<a:t[^>]*>([^<]*)<\/a:t>/g)]
+        .map(m=>xmlUnescape(m[1]));
+      return runs.join('');}).filter(s=>s.trim());
+    names.push(paras.join('\n'));
+  }
+  if(!names.length) throw new Error('pptx');
+  return names;
+}
 async function renderOfficePreview(kind,blob,body){
   const buf=await blob.arrayBuffer();
+  if(kind==='pptx'){
+    const slides=await pptxSlideTexts(buf);
+    body.innerHTML=slides.map((text,i)=>
+      `<p class="muted">${i+1} / ${slides.length}</p>`
+      +`<pre class="preview-text">${esc(text)}</pre>`).join('');
+    return;
+  }
   if(kind==='docx'){
     await loadVendorLib('mammoth.min.js','mammoth');
     const result=await window.mammoth.convertToHtml({arrayBuffer:buf});
