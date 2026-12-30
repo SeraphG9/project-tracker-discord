@@ -38,7 +38,7 @@ function ticketForm(t,waitingId,forceNew,childrenHtml){
     ${childrenHtml||''}
     ${t.description?`<div><span class="field-label">${x.description}</span><div class="md ticket-desc">${discordMarkdown(t.description)}</div></div>`:''}
     ${canEdit()?`<label>${t.description?'':x.description}<textarea name="description" rows="4" maxlength="2000" aria-label="${esc(x.description)}"${dis}>${esc(t.description||'')}</textarea></label>`:`<textarea name="description" hidden>${esc(t.description||'')}</textarea>`}
-    <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${isNew?(bnderOn()?x.create:x.createPlain):(bnderOn()?x.save:x.savePlain)}</button>`)}
+    <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${isNew?x.create:x.save}</button>`)}
          ${isNew?'':editBtn(`<button type="button" class="danger" onclick="deleteTicket(${t.id})">${x.del}</button>`)}
          <button type="button" onclick="closeDetail()">${x.close}</button></div>
     <p id="formResult" class="muted"></p>
@@ -208,12 +208,12 @@ async function openNewChild(parentId){
 // sample data included. GIFs load only when the popup opens.
 const helpBtn=page=>`<button type="button" class="page-help" onclick="openHelp('${page}')" aria-label="${esc(T[LANG].help)}"><span class="help-q" aria-hidden="true">?</span>${T[LANG].help}</button>`;
 const PAGE_HELP={
- board:{ja:{body:"未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。「自分の作業」では自分の担当だけが出ます。チケットの作成・編集はポップアップで行います（Bnder連携時はBnderへ反映され、未導入時はこのアプリに保存されます）。"},
-  en:{body:"To Do / In Progress / Done status columns show where things stand. Overdue, Due Soon and No Due Date show as card tags and filters. My Work shows only your tickets. Tickets are created and edited in a popup (written through to Bnder where it is introduced; kept in this app where it is not)."},items:[
+ board:{ja:{body:"未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。「自分の作業」では自分の担当だけが出ます。チケットの作成・編集はポップアップで行います（Bnder TaskManagerと連携済みの場合はそちらにも反映されます）。"},
+  en:{body:"To Do / In Progress / Done status columns show where things stand. Overdue, Due Soon and No Due Date show as card tags and filters. My Work shows only your tickets. Tickets are created and edited in a popup (also reflected in Bnder TaskManager where it is linked)."},items:[
    ["board-filter","絞り込み：プロジェクト・セクション・メンバーのドロップダウンと、期間の絞り込み（すべて・遅れあり・期間中・7日以内・期限不明・担当未定）で絞れます。セクションは担当者の所属ではなく、チケットに付けたセクションで判定します。「フィルタをクリア」でまとめて解除できます。","Filtering: the Project, Section and Member dropdowns plus the period filter (All / Overdue / In Period / Within 7 Days / No Due Date / Unassigned) narrow the board. Section is judged by the section set on each ticket, not by assignees' memberships. Clear Filters removes them all at once."],
    ["board-tickets","チケットの操作：カードをクリックするとポップアップで見て編集できます。「+ チケットを作成」で新しいチケットを作れます（タイトル・開始日・終了日・プロジェクトが必須、担当は未定でも可）。カードの「完了」ボタンでその場で完了にできます。","Ticket Operations: click a card to view and edit it in a popup. New Ticket creates a ticket (title, start date, end date and project required; the assignee may stay unassigned). A card's Done button completes it on the spot."],
    ["board-drag","ドラッグ：カードを別の列へドラッグするとステータスが変わります。タスクを別のタスクに重ねると子チケットになります（親子はこのアプリ上だけの設定です）。","Dragging: drag a card to another column to change its status. Drop a task onto another task to make it a child (parent/child lives only in this app)."],
-   ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (to Bnder where it is introduced). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
+   ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存」を押すと保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (also reflected in Bnder TaskManager where it is linked). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
    ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."],
   ]},
  waiting:{ja:{body:"誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。"},
@@ -222,9 +222,9 @@ const PAGE_HELP={
   ]},
  timeline:{ja:{body:"ガントチャートで各作業の期間が見えます。マイルストーンはプロジェクトごとに1列で横並びです（◆、日付と名前のラベル付き、破線がその日付）。マイルストーンがまだ無いプロジェクトでも線が出て、線をクリックして追加できます。期限不明の作業は下に並びます。"},
   en:{body:"A Gantt chart of each period. Milestones sit one row per project, side by side (◆ with a date-and-name label, dashed line at its date). The line shows even for a project with no milestones yet; click it to add one. Tasks with no due date are listed below."},items:[
-   ["timeline-bars","バーの操作：バーをクリックするとポップアップでチケットを見て編集できます。バーをドラッグすると期間全体が動き、左端・右端をドラッグすると開始日・終了日だけが変わります。どちらも保存されます（Bnder連携時はBnderへ反映されます）。開始日が無いバーは終了日だけが動きます。","Bars: click a bar to view and edit the ticket in a popup. Dragging a bar moves the whole period; dragging its left or right edge changes only the start or end date. Both are saved (written through to Bnder where it is introduced). A bar with no start date moves only its end date."],
+   ["timeline-bars","バーの操作：バーをクリックするとポップアップでチケットを見て編集できます。バーをドラッグすると期間全体が動き、左端・右端をドラッグすると開始日・終了日だけが変わります。どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。開始日が無いバーは終了日だけが動きます。","Bars: click a bar to view and edit the ticket in a popup. Dragging a bar moves the whole period; dragging its left or right edge changes only the start or end date. Both are saved. Where Bnder TaskManager is linked, changes are also reflected there. A bar with no start date moves only its end date."],
    ["timeline-view","表示の切り替え：「全体」「年」「月」「週」「日」のボタンで日付を見る単位を切り替えられます（細かい調整は「日」）。「前へ」「次へ」で表示する期間をずらし、「今日へ」で戻ります。チャートは横方向にスクロールでき、何もないところをドラッグしても横に動かせます。名前と日付の列は固定表示です。","View Controls: the All / Year / Month / Week / Day buttons switch the scale dates are viewed at (Day for fine adjustments). Earlier / Later shift the visible window and Today brings it back. The chart scrolls sideways, and dragging an empty part pans it; the name and date columns stay fixed."],
-   ["timeline-milestones","マイルストーン：◆やそのラベルをクリックすると、チップで名前と日付を編集できます。◆やラベルをドラッグすると日付だけが動きます。マイルストーンの線をクリックすると、その日付で追加するチップが出ます。どちらも保存されます（Bnder連携時はBnderへ反映されます）。Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。","Milestones: click a ◆ or its label to edit name and date in the chip; drag it to move just the date. Clicking a milestone line opens the chip to add one at that date. Both are saved (written through to Bnder where it is introduced). Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day."],
+   ["timeline-milestones","マイルストーン：◆やそのラベルをクリックすると、チップで名前と日付を編集できます。◆やラベルをドラッグすると日付だけが動きます。マイルストーンの線をクリックすると、その日付で追加するチップが出ます。どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。","Milestones: click a ◆ or its label to edit name and date in the chip; drag it to move just the date. Clicking a milestone line opens the chip to add one at that date. Both are saved. Where Bnder TaskManager is linked, changes are also reflected there. Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day."],
   ]},
  work:{ja:{body:"プロジェクトごとに作業が並び、親チケットの下に子チケットが字下げして続きます。完了済みは畳んであります。「自分の作業」では、この端末だけに保存される個人タスクも使えます。"},
   en:{body:"Tasks are grouped by project, with children indented under their parent. Done items are folded away. In My Work there are also personal tasks saved on this device only."},items:[
@@ -278,7 +278,7 @@ const HELP_STRUCTURED={
      "遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。",
      "「自分の作業」では自分の担当だけが出ます。",
      "チケットの作成・編集はポップアップで行います。",
-     "Bnder連携時はBnderへ反映され、未導入時はこのアプリに保存されます。",
+     "Bnder TaskManagerと連携済みの場合はそちらにも反映されます。",
    ],null],
    ["基本操作：絞り込み",[
      "プロジェクト・セクション・メンバーのドロップダウンで絞れます。",
@@ -296,7 +296,8 @@ const HELP_STRUCTURED={
    ],"board-drag"],
    ["基本操作：チケットの編集",[
      "ポップアップでタイトル・ステータス・開始日・終了日・説明を編集できます。",
-     "「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。",
+     "「保存」を押すと保存されます。",
+     "Bnder TaskManagerと連携済みの場合はそちらにも反映されます。",
      "プロジェクト・セクション・親チケットもここで設定します。",
    ],"ticket-edit"],
    ["基本操作：コメント・リンク・削除",[
@@ -332,7 +333,7 @@ const HELP_STRUCTURED={
      "Overdue, Due Soon and No Due Date show as card tags and filters.",
      "My Work shows only your tickets.",
      "Tickets are created and edited in a popup.",
-     "They are written through to Bnder where it is introduced, and kept in this app where it is not.",
+     "Where Bnder TaskManager is linked, changes are also reflected there.",
    ],null],
    ["Basic Operations: Filtering",[
      "The Project, Section and Member dropdowns narrow the board.",
@@ -350,7 +351,8 @@ const HELP_STRUCTURED={
    ],"board-drag"],
    ["Basic Operations: Editing a Ticket",[
      "Title, status, start/end dates and description can be edited in the popup.",
-     "Saving writes the changes through to Bnder where it is introduced.",
+     "Press Save to save your changes.",
+     "Where Bnder TaskManager is linked, changes are also reflected there.",
      "Project, section and parent ticket are set here too.",
    ],"ticket-edit"],
    ["Basic Operations: Comments, Links, Deletion",[
@@ -430,7 +432,7 @@ const HELP_STRUCTURED={
      "バーをクリックするとポップアップでチケットを見て編集できます。",
      "バーをドラッグすると期間全体が動きます。",
      "左端・右端をドラッグすると開始日・終了日だけが変わります。",
-     "どちらも保存されます（Bnder連携時はBnderへ反映されます）。",
+     "どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。",
    ],"timeline-bars"],
    ["基本操作：表示の切り替え",[
      "「全体」「年」「月」「週」「日」のボタンで日付を見る単位を切り替えられます（細かい調整は「日」）。",
@@ -444,7 +446,7 @@ const HELP_STRUCTURED={
      "◆やそのラベルをクリックすると、チップで名前と日付を編集できます。",
      "◆やラベルをドラッグすると日付だけが動きます。",
      "マイルストーンの線をクリックすると、その日付で追加するチップが出ます。",
-     "どちらも保存されます（Bnder連携時はBnderへ反映されます）。",
+     "どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。",
    ],"timeline-milestones"],
    ["制限・注意事項",[
      "開始日が無いバーは終了日だけが動きます。",
@@ -463,7 +465,7 @@ const HELP_STRUCTURED={
      "Click a bar to view and edit the ticket in a popup.",
      "Dragging a bar moves the whole period.",
      "Dragging its left or right edge changes only the start or end date.",
-     "Both are saved (written through to Bnder where it is introduced).",
+     "Both are saved. Where Bnder TaskManager is linked, changes are also reflected there.",
    ],"timeline-bars"],
    ["Basic Operations: View Controls",[
      "The All / Year / Month / Week / Day buttons switch the scale dates are viewed at (Day for fine adjustments).",
@@ -477,7 +479,7 @@ const HELP_STRUCTURED={
      "Click a ◆ or its label to edit its name and date in the chip.",
      "Drag a ◆ or its label to move just the date.",
      "Clicking a milestone line opens the chip to add one at that date.",
-     "Both are saved (written through to Bnder where it is introduced).",
+     "Both are saved. Where Bnder TaskManager is linked, changes are also reflected there.",
    ],"timeline-milestones"],
    ["Limits and Cautions",[
      "A bar with no start date moves only its end date.",

@@ -44,8 +44,8 @@ MENUS = ["board", "waiting", "timeline", "work", "people",
 
 BODIES = {
     "board": (
-        "未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。「自分の作業」では自分の担当だけが出ます。チケットの作成・編集はポップアップで行います（Bnder連携時はBnderへ反映され、未導入時はこのアプリに保存されます）。",
-        "To Do / In Progress / Done status columns show where things stand. Overdue, Due Soon and No Due Date show as card tags and filters. My Work shows only your tickets. Tickets are created and edited in a popup (written through to Bnder where it is introduced; kept in this app where it is not).",
+        "未着手／進行中／完了のステータス列で、いまの立ち位置が見えます。遅れ・期限間近・期限不明はカードの表示と絞り込みで分かります。「自分の作業」では自分の担当だけが出ます。チケットの作成・編集はポップアップで行います（Bnder TaskManagerと連携済みの場合はそちらにも反映されます）。",
+        "To Do / In Progress / Done status columns show where things stand. Overdue, Due Soon and No Due Date show as card tags and filters. My Work shows only your tickets. Tickets are created and edited in a popup (also reflected in Bnder TaskManager where it is linked).",
     ),
     "waiting": (
         "誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。",
@@ -134,13 +134,13 @@ ITEMS = [
          "do": "__dlgScroll('select[name=section_id]')"},
         {"to": T("+ 子チケットを追加"),
          "do": "__dlgScroll('.subtasks')"},
-        {"to": T("保存してBnderへ反映"),
+        {"to": T("保存"),
          "do": "__dlgScroll('.tform-actions')"},
         {"do": "document.querySelector('#ticketForm input[name=title]').value='脚本の清書（改）'; closeDetail()"},
         {"to": "document.querySelector('#confirmDlg .confirm-cancel')", "click": True},
     ],
-     "チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存してBnderへ反映」（Bnder未導入時は「保存」）で保存されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。",
-     "Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (to Bnder where it is introduced). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."),
+     "チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存」を押すと保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。",
+     "Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (also reflected in Bnder TaskManager where it is linked). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."),
     ("ticket-comment", "board", "team", "board", [
         {"do": "openDetail(1)"},
         {"to": T("リンクを共有"), "click": True},
@@ -170,8 +170,8 @@ ITEMS = [
         {"drag": ["__barEdge('背景モデル作成','end')", "__barAt('背景モデル作成',150)"],
          "do": "__moveTicketEnd(2,7)"},
     ],
-     "バーの操作：バーをクリックするとポップアップでチケットを見て編集できます。バーをドラッグすると期間全体が動き、左端・右端をドラッグすると開始日・終了日だけが変わります。どちらも保存されます（Bnder連携時はBnderへ反映されます）。開始日が無いバーは終了日だけが動きます。",
-     "Bars: click a bar to view and edit the ticket in a popup. Dragging a bar moves the whole period; dragging its left or right edge changes only the start or end date. Both are saved (written through to Bnder where it is introduced). A bar with no start date moves only its end date."),
+     "バーの操作：バーをクリックするとポップアップでチケットを見て編集できます。バーをドラッグすると期間全体が動き、左端・右端をドラッグすると開始日・終了日だけが変わります。どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。開始日が無いバーは終了日だけが動きます。",
+     "Bars: click a bar to view and edit the ticket in a popup. Dragging a bar moves the whole period; dragging its left or right edge changes only the start or end date. Both are saved. Where Bnder TaskManager is linked, changes are also reflected there. A bar with no start date moves only its end date."),
     ("timeline-view", "timeline", "team", "timeline", [
         {"to": T("日"), "click": True},
         {"to": T("週"), "click": True},
@@ -189,8 +189,8 @@ ITEMS = [
          "do": "__moveMilestone(1,7)"},
         {"to": "__msLineAt(0.72)", "click": True},
     ],
-     "マイルストーン：◆やそのラベルをクリックすると、チップで名前と日付を編集できます。◆やラベルをドラッグすると日付だけが動きます。マイルストーンの線をクリックすると、その日付で追加するチップが出ます。どちらも保存されます（Bnder連携時はBnderへ反映されます）。Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。",
-     "Milestones: click a ◆ or its label to edit name and date in the chip; drag it to move just the date. Clicking a milestone line opens the chip to add one at that date. Both are saved (written through to Bnder where it is introduced). Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day."),
+     "マイルストーン：◆やそのラベルをクリックすると、チップで名前と日付を編集できます。◆やラベルをドラッグすると日付だけが動きます。マイルストーンの線をクリックすると、その日付で追加するチップが出ます。どちらも保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。Bnder未導入時は、前日と当日にマイルストーンのDMが代表者（未設定なら未完了チケットの主担当）へ届きます。",
+     "Milestones: click a ◆ or its label to edit name and date in the chip; drag it to move just the date. Clicking a milestone line opens the chip to add one at that date. Both are saved. Where Bnder TaskManager is linked, changes are also reflected there. Where Bnder is not introduced, a milestone DM goes to the representative (or the undone tickets' main assignees) the day before and on the day."),
     # ---- work ----
     ("work-list", "work", "team", "work", [
         {"to": "document.querySelector('#work .row .linklike')", "click": True},
@@ -839,7 +839,7 @@ EN_TEXT = {
     "+ 副担当を追加": "+ Add Sub Assignee",
     "+ プロジェクトを追加": "+ Add Project",
     "+ 子チケットを追加": "+ Add Subtask",
-    "保存してBnderへ反映": "Save to Bnder",
+    "保存": "Save",
     "リンクを共有": "Share Link",
     "清書が終わったら教えてください。":
         "Let me know when the cleanup is done.",
