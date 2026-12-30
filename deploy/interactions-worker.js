@@ -315,10 +315,19 @@ export default {
       // (2026-12-29): Discord does not always hand the
       // custom_id to the Activity, so the frontend consumes the
       // recorded destination on a DM-context launch instead.
+      // The pinned server button has no destination of its own
+      // (launch[2] empty): forward that press too, as "board",
+      // so the origin can bind a fresh share-link click to the
+      // pressing person -- that press is the mobile route from
+      // a shared ticket/comment link (guidance tap -> pinned
+      // message -> Launch), and the interaction is the first
+      // moment the person is known (2026-12-30). The origin
+      // records nothing for a plain board press with no fresh
+      // click, so DM destinations are not overwritten.
       // Needs LAUNCH_RECORD_SECRET set here and on the origin;
       // without it this is skipped and the DM-time pending
       // destination remains the fallback.
-      if (launch[1] && launch[2] && env.LAUNCH_RECORD_SECRET && ctx) {
+      if (launch[1] && env.LAUNCH_RECORD_SECRET && ctx) {
         const user = payload.user ||
           (payload.member && payload.member.user) || {};
         if (user.id) {
@@ -329,7 +338,7 @@ export default {
               headers: { "Content-Type": "application/json",
                 "x-launch-record-secret": env.LAUNCH_RECORD_SECRET },
               body: JSON.stringify({ discord_id: user.id,
-                guild_id: launch[1], dest: launch[2] }) })
+                guild_id: launch[1], dest: launch[2] || "board" }) })
             .catch(() => {}));
         }
       }

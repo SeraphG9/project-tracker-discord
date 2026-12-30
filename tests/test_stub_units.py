@@ -148,7 +148,35 @@ check("launch link click fresh",
 check("launch link click expires",
       reminders.latest_launch_link_click(
           "111111111111111111",
-          now=_lc["created_at"] + 121) is None)
+          now=_lc["created_at"] + 601) is None)
+# Mobile share-link route (2026-12-30): the pinned button has
+# no destination of its own, so its press binds the fresh
+# link click to the pressing person and consumes the click;
+# a plain board press with no fresh click records nothing
+# (it must not overwrite a pending DM destination).
+check("pinned press binds link click to presser",
+      reminders.record_pressed_destination(
+          "444444444444444444", "111111111111111111", "board"))
+_pd2 = reminders.consume_launch_destination(
+    "444444444444444444", True)
+check("bound destination is the linked comment",
+      _pd2 and _pd2["dest"] == "ticket:15:comment:1"
+      and _pd2["source"] == "press")
+check("link click consumed by binding",
+      reminders.latest_launch_link_click(
+          "111111111111111111") is None)
+check("plain board press records nothing",
+      not reminders.record_pressed_destination(
+          "444444444444444444", "111111111111111111", "board"))
+_lt2 = reminders.make_launch_link_token(
+    "111111111111111111", "ticket:16")
+reminders.record_launch_link_click(_lt2)
+check("link click handed out once",
+      reminders.latest_launch_link_click(
+          "111111111111111111", consume=True)["dest"]
+          == "ticket:16"
+      and reminders.latest_launch_link_click(
+          "111111111111111111") is None)
 check("launch link forged token rejected",
       not reminders.record_launch_link_click(_lt + "x"))
 _ticket_js = open(os.path.join(
@@ -683,6 +711,17 @@ check("mobile guidance goes to pinned launch message",
       "AUTH.launch_message_url" in _main_js
       and "openInDiscordHintMobile" in _main_js
       and "pollLaunchDestination(false,true)" in _main_js)
+# The startup destination check must run for a pinned-button
+# launch, whose custom_id names only the circle (_launchDest
+# is null there); requiring _launchDest made it never run.
+check("startup destination check runs without launch dest",
+      "AUTH.authenticated&&!_launchDest" in _main_js
+      and "sendBeacon" in _main_js)
+_worker_js = open(os.path.join(
+    os.path.dirname(__file__), "..", "deploy",
+    "interactions-worker.js")).read()
+check("worker forwards pinned press for link binding",
+      'dest: launch[2] || "board"' in _worker_js)
 app._registry_set_setup_message(
     "111111111111111111", "222222222222222222",
     "333333333333333333")

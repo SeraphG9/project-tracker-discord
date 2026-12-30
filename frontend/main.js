@@ -261,8 +261,11 @@ async function applyLaunchDest(guildId,dest){
   if(scope==='files'&&DATA) loadFiles();
 }
 async function pollLaunchDestination(focused,startup){
+  // The startup check must not wait for visibility: a mobile
+  // Activity frame can still report hidden while it loads,
+  // and that check is what opens the shared ticket.
   if(!IN_DISCORD||_launchPolling||!DATA
-     ||document.visibilityState!=='visible') return;
+     ||(!startup&&document.visibilityState!=='visible')) return;
   _launchPolling=true;
   try{
     const d=await consumeLaunchDestination(true);
@@ -293,13 +296,18 @@ async function pollLaunchDestination(focused,startup){
     // guidance screen records the click, then the person
     // presses the pinned Launch button, so the click predates
     // this frame and no focus regain ever comes. The server
-    // only returns clicks from the last two minutes.
+    // only returns clicks from the last ten minutes and
+    // consumes the click as it hands it out. (When the
+    // interactions worker forwarded the button press, the
+    // click was already bound to this person above as a
+    // press destination; this is the fallback for when it
+    // could not.)
     if((focused||startup)&&CIRCLE){
       const res=await launchApi(
         '/launch-destination/link-clicks',{guild_id:CIRCLE});
       if(res.ok){
         const c=(await res.json()).destination;
-        if(c&&(c.created_at||0)>=_launchBaseline-180){
+        if(c&&(c.created_at||0)>=_launchBaseline-600){
           const stamp=c.created_at+'|'+c.dest+'|'+c.guild_id;
           if(stamp!==_linkStamp){
             _linkStamp=stamp;
@@ -408,10 +416,21 @@ function showOpenInDiscord(detail){
   const recordLinkClick=()=>{
     const lt=params.get('lt');
     if(!lt) return Promise.resolve();
+    const body=JSON.stringify({token:lt});
+    // sendBeacon survives the tap handing over to the Discord
+    // app; a plain fetch started in the click handler can be
+    // dropped when the browser page goes away, and then the
+    // destination is lost with it (2026-12-30).
+    try{
+      if(navigator.sendBeacon&&navigator.sendBeacon(
+          API_BASE+'/launch-destination/link-click',
+          new Blob([body],{type:'application/json'})))
+        return Promise.resolve();
+    }catch(e){}
     return fetch(API_BASE+'/launch-destination/link-click',
       {method:'POST',keepalive:true,
        headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({token:lt})}).catch(()=>{});
+       body}).catch(()=>{});
   };
   // Mobile browsers (including Discord's in-app browser) only
   // hand a discord.com link to the Discord app on a real tap:
@@ -674,15 +693,24 @@ function showCirclePicker(resolved){
       }else render();
     })());
     await Promise.all(jobs);
-    // Fresh launch from the pinned button (the mobile route
-    // from a shared link): the button's custom_id names only
-    // the circle, so apply the destination recorded by the
-    // guidance-screen tap / button press before clearing the
-    // pending record below.
-    if(IN_DISCORD&&AUTH&&AUTH.authenticated
-       &&_launchDest&&!_launchDest.ticket&&!HASH_TICKET)
+    // Authentication may only have landed in the jobs above;
+    // the immediate startup check below then skipped, so run
+    // it here too (the stamp guard makes a second run a no-op).
+    if(IN_DISCORD&&AUTH&&AUTH.authenticated&&!_launchDest)
       await pollLaunchDestination(false,true);
     if(IN_DISCORD&&_launchDest&&AUTH&&AUTH.authenticated)
       await consumeLaunchDestination(false);
   })();
+  // Fresh launch with no destination of its own -- the pinned
+  // button (its custom_id names only the circle, so _launchDest
+  // is null) or a plain server launch: this is the mobile
+  // route from a shared link, so apply the destination bound
+  // to this person at button-press time / recorded by the
+  // guidance-screen tap right away, not after the background
+  // refresh above, so the screen simply opens on the linked
+  // ticket/comment (2026-12-30 user instruction). The previous
+  // condition required _launchDest, which a pinned-button
+  // launch never has, so this never ran on that route.
+  if(IN_DISCORD&&AUTH&&AUTH.authenticated&&!_launchDest)
+    pollLaunchDestination(false,true);
 })();

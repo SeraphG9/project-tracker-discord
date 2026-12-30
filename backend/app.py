@@ -137,7 +137,7 @@ def _route_launch(method, path, query, headers, body, cors, auth, circle_of):
             payload = {}
         return 200, cors, {"destination":
             reminders_mod.latest_launch_link_click(
-                payload.get("guild_id"))}
+                payload.get("guild_id"), consume=True)}
     if path.endswith("/launch-destination/resolve") and method == "POST":
         # Old DM button with no pending destination left: rebuild
         # pickable choices from this person's reminder history

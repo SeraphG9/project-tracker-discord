@@ -78,11 +78,30 @@ def record_pressed_destination(discord_id, guild_id, dest, now=None):
     button's destination for the pressing person, so the
     Activity lands on it even when Discord does not propagate
     the custom_id into the launch URL and the DM is old or
-    listed several items. Returns True when recorded."""
+    listed several items. Returns True when recorded.
+
+    The pinned server button carries no destination of its
+    own (dest "board"/empty). That press is the second half
+    of the mobile share-link route -- guidance tap, pinned
+    message, Launch button -- and the interaction is the
+    first moment the pressing person is known, so a fresh
+    share-link click for this circle is bound to that person
+    here and consumed, instead of leaving the destination
+    floating per-circle for whichever screen asks first
+    (2026-12-30 user instruction: the linked ticket/comment
+    must simply be open when the screen opens). With no
+    fresh click, nothing is recorded: a plain board press
+    must not overwrite a pending DM destination."""
     circle = resolve_circle(str(guild_id or ""))
     uid = canonical_id(discord_id or "")
     if not circle or not uid:
         return False
+    if dest in (None, "", "board"):
+        click = latest_launch_link_click(
+            CIRCLE_IDS[circle], now=now, consume=True)
+        if not click:
+            return False
+        dest = click["dest"]
     if not re.match(
             r"^(waiting|timeline|board"
             r"|ticket:\d+(?::comment:\d+)?"
@@ -134,11 +153,21 @@ def record_launch_link_click(token, now=None):
     con.close()
     return True
 
-def latest_launch_link_click(guild_id, now=None):
+# Guidance tap -> Discord app -> pinned message -> Launch
+# button -> Activity load takes a while for someone not used
+# to it; two minutes lost the destination on the way
+# (2026-12-30). Ten minutes, but the click is consumed by
+# whoever applies/binds it first, so it cannot keep
+# hijacking later launches.
+LINK_CLICK_TTL = 600
+
+def latest_launch_link_click(guild_id, now=None, consume=False):
     """Latest share-link click for a circle, only while fresh:
     an open screen applies it solely when it regains focus
     right after the click (the redirect focuses it), so other
-    members looking at the same circle are not hijacked."""
+    members looking at the same circle are not hijacked.
+    consume=True deletes it as it is handed out: one click,
+    one landing."""
     circle = resolve_circle(str(guild_id or ""))
     if not circle:
         return None
@@ -146,12 +175,19 @@ def latest_launch_link_click(guild_id, now=None):
     row = con.execute(
         "SELECT dest,created_at FROM launch_link_clicks "
         "WHERE circle=?", (circle,)).fetchone()
-    con.close()
     if row is None:
+        con.close()
         return None
     created = int(row["created_at"] or 0)
-    if int(now or time.time()) - created > 120:
+    if int(now or time.time()) - created > LINK_CLICK_TTL:
+        con.close()
         return None
+    if consume:
+        con.execute("DELETE FROM launch_link_clicks "
+                    "WHERE circle=? AND created_at=?",
+                    (circle, created))
+        con.commit()
+    con.close()
     return {"guild_id": CIRCLE_IDS[circle], "dest": row["dest"],
             "created_at": created, "source": "link"}
 
