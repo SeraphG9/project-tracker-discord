@@ -152,6 +152,7 @@ Deploy時に `frontend/config.js` を以下のVariablesから生成します。�
 | `PT_NO_WAITING_CIRCLES` | 「担当依頼中」を出さないサーバーのguild ID（カンマ区切り） |
 | `PT_FRONTEND_DIR` | フロントエンド配置先ドキュメントルート（例: `project-tracker.example.com`。相対パスはホーム直下として扱います）。設定した場合のみ、そのフォルダへ `frontend/` と `api/project-tracker/` のCGI入口を配置します |
 | `PT_FRONTEND_REPO` | GitHub Pages配信リポジトリ（`owner/repo` 形式。未設定の場合は `<このリポジトリのowner>/project-tracker`）。`frontend/` の内容がそのリポジトリのルートへ同期されます |
+| `PT_PAGES_REDIRECT_URL` | 設定した場合、GitHub Pages配信リポジトリへはフロントエンド本体ではなく、このURLへのリダイレクト（サブページ名・クエリ・ハッシュを保持）だけを配置します。UIをサブドメイン等へ移転した後の旧アドレス用です |
 
 フロントエンドは、このリポジトリではなくPages配信リポジトリ側でGitHub Pagesを有効化してください（配信リポジトリの Settings → Pages）。
 

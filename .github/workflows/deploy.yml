@@ -56,6 +56,7 @@ jobs:
       FRONTEND_REPO_TOKEN: ${{ secrets.FRONTEND_REPO_TOKEN }}
       PT_FRONTEND_REPO: ${{ vars.PT_FRONTEND_REPO }}
       PT_FRONTEND_DIR: ${{ vars.PT_FRONTEND_DIR }}
+      PT_PAGES_REDIRECT_URL: ${{ vars.PT_PAGES_REDIRECT_URL }}
       MOCHAHOST_HOST: ${{ secrets.MOCHAHOST_HOST }}
       MOCHAHOST_USER: ${{ secrets.MOCHAHOST_USER }}
       MOCHAHOST_PORT: ${{ secrets.MOCHAHOST_PORT }}
@@ -124,11 +125,54 @@ jobs:
           git clone --depth 1 \
             "https://x-access-token:${FRONTEND_REPO_TOKEN}@github.com/${repo}.git" \
             /tmp/frontend-repo
+          if [ -n "$PT_PAGES_REDIRECT_URL" ]; then
+            # The UI has moved (e.g. to a subdomain document
+            # root); the old Pages address only redirects to
+            # PT_PAGES_REDIRECT_URL, preserving the subpage
+            # name, query (?circle=...) and hash (ticket links).
+            python3 - "$PT_PAGES_REDIRECT_URL" "${repo##*/}" <<'PYEOF'
+          import os, sys
+          base = sys.argv[1].rstrip("/") + "/"
+          repo_name = sys.argv[2]
+          root = "/tmp/frontend-repo"
+          for name in os.listdir(root):
+              if name in (".git", "README.md"):
+                  continue
+              path = os.path.join(root, name)
+              if os.path.isdir(path):
+                  import shutil; shutil.rmtree(path)
+              else:
+                  os.remove(path)
+          def stub(target_expr):
+              return ("<!DOCTYPE html>\n<html lang=\"ja\"><head>"
+                      "<meta charset=\"utf-8\">"
+                      "<title>Project Tracker</title>"
+                      "<script>location.replace(" + target_expr +
+                      "+location.search+location.hash);</script>"
+                      "</head><body>"
+                      "<p>Project Trackerは移転しました。"
+                      "<a href=\"" + base + "\">" + base + "</a></p>"
+                      "</body></html>\n")
+          for page in ("index.html", "privacy.html", "terms.html",
+                       "edit.html"):
+              suffix = "" if page == "index.html" else page
+              with open(os.path.join(root, page), "w") as f:
+                  f.write(stub(repr(base + suffix).replace("'", '"')))
+          # Unknown paths under /<repo>/ keep their suffix.
+          expr = ('"%s"+location.pathname.replace(/^\\/%s\\//,"")'
+                  % (base, repo_name))
+          with open(os.path.join(root, "404.html"), "w") as f:
+              f.write(stub(expr))
+          open(os.path.join(root, ".nojekyll"), "w").close()
+          print("Redirect stubs written for", base)
+          PYEOF
+          else
           # --checksum: rsync's size+mtime quick check skipped
           # version.json (always the same size, stamped in the
           # same second as the clone), so the Activity kept
           # loading the previous build's JS by the old version.
           rsync -a --checksum --delete --exclude '.git/' --exclude 'README.md' frontend/ /tmp/frontend-repo/
+          fi
           cd /tmp/frontend-repo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
