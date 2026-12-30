@@ -695,18 +695,92 @@ async function forceReleaseDriveFile(btn){
     await showMessage(t.forceReleased);
   }catch(e){await showMessage(t.failed+': '+e.message);}
 }
+// Common destination picker (2026-12-30 user instruction):
+// moving a drive file and saving a comment attachment to Drive
+// share this dialog. It browses folders the same way the file
+// tab does (breadcrumbs, click a folder to open it) instead of
+// a dropdown of the current folder only. Resolves
+// {id, name} of the chosen folder (id '' = shared-drive root),
+// or null when cancelled.
+function pickDriveFolder({title,okLabel,excludeId='',startPath=null}){
+  const t=T[LANG];
+  let path=(startPath||FILE_PATH).slice();
+  if(excludeId&&path.some(f=>f.id===excludeId)) path=[];
+  return new Promise(resolve=>{
+    const d=$('#confirmDlg');
+    let done=false, loading=false, error='', folders=[], lock=null;
+    const finish=v=>{if(done)return;done=true;if(d.open)d.close();
+      if(!$('#detail').open)
+        document.documentElement.classList.remove('modal-open');
+      resolve(v);};
+    const currentId=()=>path.length?path[path.length-1].id:'';
+    const currentName=()=>path.length?path[path.length-1].name
+      :t.rootFolder;
+    function render(){
+      const crumbs=[`<button type="button" class="linklike" data-crumb="-1">${esc(t.rootFolder)}</button>`]
+        .concat(path.map((f,i)=>
+          `<button type="button" class="linklike" data-crumb="${i}">${esc(f.name)}</button>`))
+        .join(' / ');
+      const lockedOther=!!lock&&!lock.mine;
+      const list=loading?`<p class="muted">${esc(t.loading)}</p>`
+        :error?`<p class="muted">${esc(t.failed)}: ${esc(error)}</p>`
+        :folders.length?`<ul class="folder-picker-list">${folders.map(f=>
+            `<li><button type="button" class="folder-picker-item" data-folder-id="${esc(f.id)}" data-folder-name="${esc(f.name)}">${esc(f.name)}</button></li>`).join('')}</ul>`
+        :`<p class="muted">${esc(t.none)}</p>`;
+      d.innerHTML=`<p class="confirm-msg">${esc(title)}</p>
+        <p class="muted">${esc(t.destPickNote)}</p>
+        <p>${crumbs}</p>
+        ${lockedOther?`<p class="meta">${esc(t.checkedOutBy.replace('%s',lock.owner_name||''))}</p>`:''}
+        ${list}
+        <div class="tform-actions">
+          <button type="button" class="confirm-cancel">${esc(t.cancel)}</button>
+          <button type="button" class="confirm-ok primary"${loading||error||lockedOther?' disabled':''}>${esc(okLabel)}</button>
+        </div>`;
+      d.querySelector('.confirm-cancel').onclick=()=>finish(null);
+      d.querySelector('.confirm-ok').onclick=()=>
+        finish({id:currentId(),name:currentName()});
+      d.querySelectorAll('[data-crumb]').forEach(b=>{
+        b.onclick=()=>{
+          path=path.slice(0,Number(b.dataset.crumb)+1); load();};});
+      d.querySelectorAll('[data-folder-id]').forEach(b=>{
+        b.onclick=()=>{
+          path.push({id:b.dataset.folderId,
+                     name:b.dataset.folderName}); load();};});
+    }
+    async function load(){
+      loading=true; error=''; render();
+      try{
+        const q=currentId()
+          ?'&folder_id='+encodeURIComponent(currentId()):'';
+        const res=await fetch(API_BASE+'/api/files?circle='
+          +encodeURIComponent(CIRCLE)+q,{credentials:'include'});
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok) throw new Error(data.detail||data.error||res.status);
+        folders=(data.files||[]).filter(f=>
+          f.mimeType==='application/vnd.google-apps.folder'
+          &&f.id!==excludeId);
+        lock=data.folder_lock||null;
+      }catch(e){error=e.message||String(e); folders=[]; lock=null;}
+      loading=false; if(!done) render();
+    }
+    d.oncancel=ev=>{ev.preventDefault();finish(null);};
+    d.onclick=ev=>{
+      const r=d.getBoundingClientRect();
+      if(ev.clientX<r.left||ev.clientX>r.right
+         ||ev.clientY<r.top||ev.clientY>r.bottom) finish(null);
+    };
+    document.documentElement.classList.add('modal-open');
+    d.showModal();
+    load();
+  });
+}
 async function moveDriveFile(btn){
   const t=T[LANG];
-  // Destination picker: folders in the current folder plus root.
-  const folders=(FILES_DATA&&FILES_DATA.files||[])
-    .filter(f=>f.mimeType==='application/vnd.google-apps.folder'
-      &&f.id!==btn.dataset.id);
-  const opts=[{id:'',name:t.rootFolder}].concat(folders);
-  const destId=await showFieldDialog({message:t.moveFile,
-    label:t.moveTo,options:opts,okLabel:t.moveFile});
-  if(destId===null) return;
+  const dest=await pickDriveFolder({title:t.moveFile,
+    okLabel:t.moveFile,excludeId:btn.dataset.id});
+  if(!dest) return;
   try{await driveAction('/api/files/move',
-    {file_id:btn.dataset.id,parent_id:destId});}
+    {file_id:btn.dataset.id,parent_id:dest.id});}
   catch(e){await showMessage(t.failed+': '+e.message);}
 }
 const fileToBase64=file=>new Promise((resolve,reject)=>{

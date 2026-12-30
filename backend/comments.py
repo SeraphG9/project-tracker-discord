@@ -13,16 +13,241 @@ import tickets as tickets_mod
 # work either way. Bnder's comment API takes text only, so where
 # Bnder is linked the comment text is reflected there and the
 # attachment itself stays in this app (stated in the help).
+#
+# Hardening (2026-12-30, user: files now live on the AP server,
+# so an intrusion must not expose them as-is):
+# - Contents and the filename are encrypted at rest with a key
+#   derived from ATTACHMENT_ENCRYPTION_KEY (preferred; set it in
+#   .env, outside the docroot) or, until that is set, from
+#   SESSION_SECRET / the Discord client secret. The key never
+#   sits in DATA next to the files, so leaking the data
+#   directory or the DB alone yields ciphertext. (A full host
+#   compromise that also reads .env / runs code as the app can
+#   still decrypt: only client-side encryption would change
+#   that, and it would break the download-link flow.)
+# - Stored names are random hex with no extension, files are
+#   0600 in a 0700 directory, and a stored_name from the DB is
+#   validated before it touches a path.
+# - The client-supplied MIME type is ignored. Downloads are
+#   always application/octet-stream + attachment + nosniff +
+#   CSP sandbox, so an uploaded .html/.svg/executable can never
+#   run in this origin; it only ever downloads.
+# - Access is member auth, or a 5-minute signed URL scoped to
+#   exactly one attachment of one ticket in one circle.
+# Cipher: stdlib only, so HMAC-SHA256 in counter mode as the
+# keystream with encrypt-then-MAC (tag verified before any
+# decryption). Format: b"PTA1" + nonce(16) + ciphertext + tag(32).
 ATTACH_MAX_FILES = 5
 ATTACH_MAX_BYTES = 10 * 1024 * 1024
 ATTACH_MAX_TOTAL = 20 * 1024 * 1024
+_ATTACH_MAGIC = b"PTA1"
+_STORED_RE = re.compile(r"^[0-9a-f]{32}$")
+
+def _attach_keys():
+    """Encryption keys to try, best first. Encrypting uses the
+    first; decrypting tries all, so setting a dedicated
+    ATTACHMENT_ENCRYPTION_KEY later does not orphan files that
+    were encrypted under the session-secret fallback."""
+    keys = []
+    dedicated = os.environ.get("ATTACHMENT_ENCRYPTION_KEY", "").strip()
+    if dedicated:
+        keys.append(hashlib.sha256(
+            ("project-tracker:comment-attachments:v1:"
+             + dedicated).encode()).digest())
+    fallback = (os.environ.get("SESSION_SECRET", "").strip()
+                or os.environ.get("DISCORD_CLIENT_SECRET",
+                                  "").strip())
+    if fallback:
+        keys.append(hashlib.sha256(
+            ("project-tracker:comment-attachments:v1:"
+             + fallback).encode()).digest())
+    # A previously generated key file stays a decrypt candidate
+    # even after an env key is set, so old files keep working.
+    _key_file = os.path.join(DATA, "attachment-key")
+    if keys and os.path.isfile(_key_file):
+        try:
+            with open(_key_file) as f:
+                keys.append(hashlib.sha256(
+                    ("project-tracker:comment-attachments:v1:"
+                     + f.read().strip()).encode()).digest())
+        except OSError:
+            pass
+    if not keys:
+        # No secret configured (login disabled): generate a
+        # persistent key file so attachments still work and are
+        # not plaintext. It sits in DATA, so this only protects
+        # against leaking the attachments/DB alone; setting
+        # ATTACHMENT_ENCRYPTION_KEY in .env is the real fix.
+        key_path = os.path.join(DATA, "attachment-key")
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            try:
+                fd = os.open(key_path,
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                             0o600)
+                with os.fdopen(fd, "w") as f:
+                    f.write(secrets.token_hex(32))
+            except FileExistsError:
+                pass
+            with open(key_path) as f:
+                keys.append(hashlib.sha256(
+                    ("project-tracker:comment-attachments:v1:"
+                     + f.read().strip()).encode()).digest())
+        except OSError:
+            pass
+    return keys
+
+def _attach_crypt(key, nonce, data):
+    enc_key = hmac.new(key, b"enc", hashlib.sha256).digest()
+    blocks = (len(data) + 31) // 32
+    stream = b"".join(
+        hmac.new(enc_key, nonce + i.to_bytes(8, "big"),
+                 hashlib.sha256).digest()
+        for i in range(blocks))[:len(data)]
+    if not data:
+        return b""
+    return (int.from_bytes(data, "big")
+            ^ int.from_bytes(stream, "big")).to_bytes(len(data), "big")
+
+def _attach_encrypt(data):
+    keys = _attach_keys()
+    if not keys:
+        raise RuntimeError("no attachment encryption key configured")
+    key = keys[0]
+    nonce = secrets.token_bytes(16)
+    ct = _attach_crypt(key, nonce, data)
+    mac_key = hmac.new(key, b"mac", hashlib.sha256).digest()
+    tag = hmac.new(mac_key, _ATTACH_MAGIC + nonce + ct,
+                   hashlib.sha256).digest()
+    return _ATTACH_MAGIC + nonce + ct + tag
+
+def _attach_decrypt(blob):
+    """Plaintext, or None when the blob is not ours / tampered /
+    encrypted under a key this deployment no longer has."""
+    if not blob.startswith(_ATTACH_MAGIC) or len(blob) < 52:
+        return None
+    nonce, ct, tag = blob[4:20], blob[20:-32], blob[-32:]
+    for key in _attach_keys():
+        mac_key = hmac.new(key, b"mac", hashlib.sha256).digest()
+        expect = hmac.new(mac_key, _ATTACH_MAGIC + nonce + ct,
+                          hashlib.sha256).digest()
+        if hmac.compare_digest(tag, expect):
+            return _attach_crypt(key, nonce, ct)
+    return None
+
+def _meta_encrypt(text):
+    return "enc:v1:" + base64.urlsafe_b64encode(
+        _attach_encrypt(text.encode())).decode()
+
+def _meta_decrypt(value, fallback="file"):
+    value = str(value or "")
+    if not value.startswith("enc:v1:"):
+        return value or fallback  # pre-encryption row
+    try:
+        plain = _attach_decrypt(base64.urlsafe_b64decode(
+            value[len("enc:v1:"):]))
+    except Exception:
+        plain = None
+    return plain.decode("utf-8", "replace") if plain else fallback
+
+def _safe_filename(name):
+    name = os.path.basename(str(name or "").strip())
+    name = "".join(ch for ch in name
+                   if ch.isprintable() and ch not in '"\\')
+    name = name.strip(" .")[:200].strip(" .")
+    return name or "file"
 
 def _attach_dir(circle):
-    return os.path.join(DATA, "comment-attachments", circle)
+    return os.path.join(DATA, "comment-attachments",
+                        os.path.basename(str(circle)))
+
+def _attach_path(circle, stored):
+    if not _STORED_RE.match(str(stored or "")):
+        return None
+    return os.path.join(_attach_dir(circle), stored)
+
+def _write_stored(circle, data):
+    """Encrypt and write one attachment; returns stored_name."""
+    directory = _attach_dir(circle)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    stored = secrets.token_hex(16)
+    tmp = os.path.join(directory, stored + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(_attach_encrypt(data))
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, os.path.join(directory, stored))
+    return stored
+
+def _read_stored(circle, stored):
+    path = _attach_path(circle, stored)
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as f:
+            blob = f.read()
+    except OSError:
+        return None
+    if blob.startswith(_ATTACH_MAGIC):
+        return _attach_decrypt(blob)
+    return blob  # pre-encryption file; migrated by _migrate_legacy
+
+def _remove_stored(circle, stored):
+    path = _attach_path(circle, stored)
+    if path:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+def _migrate_legacy(circle, con):
+    """Encrypt attachments stored before at-rest encryption
+    (same day, 2026-12-30). Best effort and idempotent: a
+    failure leaves the file readable and retries next time."""
+    try:
+        rows_ = rows(con, "SELECT * FROM comment_attachments")
+    except Exception:
+        return
+    for r in rows_:
+        try:
+            path = _attach_path(circle, r["stored_name"])
+            if path and os.path.isfile(path):
+                with open(path, "rb") as f:
+                    blob = f.read()
+                if not blob.startswith(_ATTACH_MAGIC):
+                    tmp = path + "." + secrets.token_hex(4) + ".tmp"
+                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT
+                                 | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(_attach_encrypt(blob))
+                    os.replace(tmp, path)
+            if not str(r["filename"] or "").startswith("enc:v1:"):
+                # Guard on the old value so two processes racing
+                # cannot encrypt the metadata twice.
+                con.execute(
+                    "UPDATE comment_attachments SET filename=?,"
+                    "mime='application/octet-stream' WHERE id=?"
+                    " AND filename=?",
+                    (_meta_encrypt(_safe_filename(r["filename"])),
+                     r["id"], r["filename"]))
+                con.commit()
+        except Exception:
+            pass
 
 def _parse_attachments(fields):
     """Validate the attachments list from the request JSON.
-    Returns (list of (filename, mime, bytes), error or None)."""
+    Returns (list of (filename, bytes), error or None). The
+    client MIME type is deliberately dropped (see header)."""
     raw = fields.get("attachments") or []
     if not isinstance(raw, list):
         return None, "attachments must be a list"
@@ -32,9 +257,7 @@ def _parse_attachments(fields):
     for a in raw:
         if not isinstance(a, dict):
             return None, "bad attachment"
-        name = os.path.basename(str(a.get("name") or "").strip())[:200]
-        if not name:
-            return None, "attachment name is required"
+        name = _safe_filename(a.get("name"))
         try:
             data = base64.b64decode(str(a.get("data_b64") or ""),
                                     validate=True)
@@ -45,67 +268,79 @@ def _parse_attachments(fields):
         total += len(data)
         if total > ATTACH_MAX_TOTAL:
             return None, "attachments too large"
-        mime = str(a.get("mime") or "application/octet-stream")[:100]
-        out.append((name, mime, data))
+        out.append((name, data))
     return out, None
 
 def _store_attachments(circle, con, tid, comment_ref, files):
-    if not files:
-        return
-    os.makedirs(_attach_dir(circle), exist_ok=True)
-    for name, mime, data in files:
-        stored = secrets.token_hex(16)
-        with open(os.path.join(_attach_dir(circle), stored), "wb") as f:
-            f.write(data)
+    for name, data in files or []:
+        stored = _write_stored(circle, data)
         con.execute(
             "INSERT INTO comment_attachments(ticket_id,comment_ref,"
             "filename,mime,size,stored_name,created_at)"
             " VALUES(?,?,?,?,?,?,?)",
-            (tid, comment_ref, name, mime, len(data), stored,
+            (tid, comment_ref, _meta_encrypt(name),
+             "application/octet-stream", len(data), stored,
              int(time.time())))
-    con.commit()
+    if files:
+        con.commit()
 
 def _attachments_by_ref(con, tid):
     out = {}
     for r in rows(con, "SELECT * FROM comment_attachments"
                        " WHERE ticket_id=? ORDER BY id", (tid,)):
         out.setdefault(r["comment_ref"], []).append({
-            "id": r["id"], "name": r["filename"],
-            "mime": r["mime"], "size": r["size"]})
+            "id": r["id"],
+            "name": _safe_filename(_meta_decrypt(r["filename"])),
+            "size": r["size"]})
     return out
 
 def _delete_attachments(circle, con, tid, comment_ref):
     for r in rows(con, "SELECT * FROM comment_attachments"
                        " WHERE ticket_id=? AND comment_ref=?",
                   (tid, comment_ref)):
-        try:
-            os.remove(os.path.join(_attach_dir(circle),
-                                   r["stored_name"]))
-        except OSError:
-            pass
+        _remove_stored(circle, r["stored_name"])
     con.execute("DELETE FROM comment_attachments"
                 " WHERE ticket_id=? AND comment_ref=?",
                 (tid, comment_ref))
 
+def _attachment_row(con, tid, aid):
+    return con.execute("SELECT * FROM comment_attachments"
+                       " WHERE id=? AND ticket_id=?",
+                       (aid, tid)).fetchone()
+
+def _attachment_author(con, tid, comment_ref):
+    if str(comment_ref).startswith("local-"):
+        try:
+            local_id = int(str(comment_ref)[len("local-"):])
+        except ValueError:
+            return ""
+        c = con.execute(
+            "SELECT discord_id FROM ticket_comments"
+            " WHERE id=? AND ticket_id=?",
+            (local_id, tid)).fetchone()
+        return canonical_id((c["discord_id"] if c else "") or "")
+    rec = con.execute(
+        "SELECT discord_id FROM comment_authors"
+        " WHERE bnder_comment_id=?", (comment_ref,)).fetchone()
+    return canonical_id((rec["discord_id"] if rec else "") or "")
+
 def comment_attachment_download(circle, tid, aid):
     con = db(circle)
-    r = con.execute("SELECT * FROM comment_attachments"
-                    " WHERE id=? AND ticket_id=?", (aid, tid)).fetchone()
+    _migrate_legacy(circle, con)
+    r = _attachment_row(con, tid, aid)
     if r is None:
         return 404, [], {"error": "attachment not found"}
-    path = os.path.join(_attach_dir(circle), r["stored_name"])
-    try:
-        with open(path, "rb") as f:
-            data = f.read()
-    except OSError:
+    data = _read_stored(circle, r["stored_name"])
+    if data is None:
         return 404, [], {"error": "attachment not found"}
-    name = r["filename"] or "file"
+    name = _safe_filename(_meta_decrypt(r["filename"]))
     headers = [
-        ("Content-Type", r["mime"] or "application/octet-stream"),
+        ("Content-Type", "application/octet-stream"),
         ("Content-Disposition",
          "attachment; filename*=UTF-8''" + quote(name)),
         ("Content-Security-Policy", "sandbox"),
         ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
         ("Cache-Control", "private, no-store"),
     ]
     return 200, headers, data
@@ -115,9 +350,7 @@ def comment_attachment_link(circle, tid, aid, actor=None):
     the device browser has no session cookie."""
     import auth as auth_mod
     con = db(circle)
-    r = con.execute("SELECT id FROM comment_attachments"
-                    " WHERE id=? AND ticket_id=?", (aid, tid)).fetchone()
-    if r is None:
+    if _attachment_row(con, tid, aid) is None:
         return 404, {"error": "attachment not found"}
     token = auth_mod.sign_payload(
         {"kind": "comment-attachment", "circle": circle,
@@ -139,6 +372,95 @@ def _attachment_token_ok(circle, tid, aid, token):
                 and payload.get("circle") == circle
                 and payload.get("ticket_id") == tid
                 and payload.get("attachment_id") == aid)
+
+def comment_attachment_modify(circle, tid, aid, fields,
+                              actor_id=None, is_admin=False,
+                              action="replace"):
+    """Replace or delete one attachment in place (2026-12-30
+    user instruction: like Drive, so revised files do not pile
+    up and eat the server's capacity). Replacing keeps the
+    attachment id and the comment; the old bytes are removed.
+    Replacing is the comment author's own (an admin rewriting
+    someone else's file would falsify it); deleting is the
+    author's or an admin's, mirroring comment deletion."""
+    con = db(circle)
+    _migrate_legacy(circle, con)
+    row = con.execute("SELECT * FROM tickets WHERE id=?",
+                      (tid,)).fetchone()
+    if row is None:
+        return 404, {"error": "ticket not found"}
+    r = _attachment_row(con, tid, aid)
+    if r is None:
+        return 404, {"error": "attachment not found"}
+    author = _attachment_author(con, tid, r["comment_ref"])
+    actor = canonical_id(actor_id or "")
+    if not author or author != actor:
+        if not (action == "delete" and is_admin):
+            return 403, {"error": "not_your_comment"}
+    if action == "delete":
+        if not fields.get("confirm"):
+            return 400, {"error": "confirm=true is required"}
+        _remove_stored(circle, r["stored_name"])
+        con.execute("DELETE FROM comment_attachments WHERE id=?",
+                    (aid,))
+        con.commit()
+    elif action == "replace":
+        files, err = _parse_attachments(
+            {"attachments": [fields.get("attachment") or {}]})
+        if err or not files:
+            return 400, {"error": err or "attachment is required"}
+        name, data = files[0]
+        stored = _write_stored(circle, data)
+        try:
+            con.execute(
+                "UPDATE comment_attachments SET filename=?,size=?,"
+                "stored_name=?,created_at=? WHERE id=?",
+                (_meta_encrypt(name), len(data), stored,
+                 int(time.time()), aid))
+            con.commit()
+        except Exception:
+            _remove_stored(circle, stored)
+            raise
+        _remove_stored(circle, r["stored_name"])
+    else:
+        return 400, {"error": "bad action"}
+    return 200, {"linked": bool(row["bnder_task_id"]),
+                 "local": not row["bnder_task_id"],
+                 "bnder_configured":
+                     members_mod.bnder_configured(circle),
+                 "comments": _comment_payload(circle, con, None, tid)
+                 if not row["bnder_task_id"] else None}
+
+def comment_attachment_save_to_drive(circle, tid, aid, fields,
+                                     actor_id=None):
+    """Copy one attachment into the shared drive (2026-12-30
+    user instruction: a file first shared in a comment may
+    become the production file). The attachment itself stays;
+    deleting it afterwards is the author's choice. Any member
+    may do this, like uploading in the file tab. The Drive
+    upload path enforces root containment and checkout locks."""
+    import mimetypes
+    import drive as drive_mod
+    con = db(circle)
+    _migrate_legacy(circle, con)
+    r = _attachment_row(con, tid, aid)
+    if r is None:
+        return 404, {"error": "attachment not found"}
+    data = _read_stored(circle, r["stored_name"])
+    if data is None:
+        return 404, {"error": "attachment not found"}
+    name = _safe_filename(_meta_decrypt(r["filename"]))
+    mime = mimetypes.guess_type(name)[0] \
+        or "application/octet-stream"
+    code, obj = drive_mod.drive_upload(circle, {
+        "parent_id": str(fields.get("parent_id") or ""),
+        "name": name, "mime_type": mime,
+        "content_base64": base64.b64encode(data).decode()},
+        actor=canonical_id(actor_id or "") or None)
+    if code not in (200, 201):
+        return code, obj
+    return 200, {"saved": True, "name": name,
+                 "file_id": (obj or {}).get("id")}
 
 def _comment_time(value):
     try:
@@ -206,6 +528,7 @@ def _bnder_task(circle, row):
 
 def ticket_comments(circle, tid):
     con = db(circle)
+    _migrate_legacy(circle, con)
     row = con.execute("SELECT * FROM tickets WHERE id=?", (tid,)).fetchone()
     if row is None:
         return 404, {"error": "ticket not found"}
@@ -278,7 +601,7 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
         circle, "POST",
         f"/consumer/v1/guilds/{guild}/projects/{project_id}"
         f"/tasks/{row['bnder_task_id']}/comments",
-        {"text": (text or " / ".join(n for n, _m, _d in files))[:4000]})
+        {"text": (text or " / ".join(n for n, _d in files))[:4000]})
     if code not in (200, 201) or not isinstance(data, dict):
         return 502, {"error": "bnder comment failed", "http": code,
                      "detail": data}
@@ -395,4 +718,4 @@ def ticket_comment_modify(circle, tid, fields, actor_id=None,
 # anyone on the internet trash production files. Delete is trash
 # (Google Drive behaviour), never permanent deletion.
 
-__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_comment_payload', '_comment_time', '_delete_attachments', '_local_comment_payload', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']
+__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_author', '_attachment_row', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_comment_payload', '_comment_time', '_delete_attachments', '_local_comment_payload', '_migrate_legacy', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'comment_attachment_modify', 'comment_attachment_save_to_drive', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']

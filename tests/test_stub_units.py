@@ -379,6 +379,95 @@ code, res = _comments.ticket_comment_modify(
 code2, _h, _d = _comments.comment_attachment_download(
     slug, _atid, _atts[0]["id"])
 check("comment delete removes attachment", code == 200 and code2 == 404)
+# Attachment hardening + replace/delete/save-to-drive
+# (2026-12-30): encrypted at rest, author-only replace,
+# author/admin delete, copy into the shared drive.
+import drive as _drive
+code, res = _comments.ticket_comment_create(
+    slug, _atid,
+    {"text": "x", "attachments": [{"name": "../evil.html",
+     "mime": "text/html",
+     "data_b64": _b64.b64encode(b"<script>secret</script>").decode()}]},
+    actor_id="111", actor_name="User One")
+_a2 = res["comments"][-1]["attachments"][0]
+check("attachment filename sanitized", _a2["name"] == "evil.html")
+_con = app.db(slug)
+_row = _con.execute("SELECT * FROM comment_attachments WHERE id=?",
+                    (_a2["id"],)).fetchone()
+_stored = open(os.path.join(app.DATA, "comment-attachments", slug,
+                            _row["stored_name"]), "rb").read()
+check("attachment encrypted at rest",
+      b"secret" not in _stored and _stored.startswith(b"PTA1")
+      and str(_row["filename"]).startswith("enc:v1:"))
+code, _hdrs, _data = _comments.comment_attachment_download(
+    slug, _atid, _a2["id"])
+check("attachment download forced octet-stream",
+      code == 200 and _data == b"<script>secret</script>"
+      and dict(_hdrs).get("Content-Type")
+      == "application/octet-stream"
+      and dict(_hdrs).get("X-Content-Type-Options") == "nosniff")
+code, _r = _comments.comment_attachment_modify(
+    slug, _atid, _a2["id"],
+    {"attachment": {"name": "v2.txt",
+     "data_b64": _b64.b64encode(b"version2").decode()}},
+    actor_id="222", action="replace")
+check("attachment replace by other refused", code == 403)
+code, _r = _comments.comment_attachment_modify(
+    slug, _atid, _a2["id"],
+    {"attachment": {"name": "v2.txt",
+     "data_b64": _b64.b64encode(b"version2").decode()}},
+    actor_id="999", is_admin=True, action="replace")
+check("attachment replace by admin refused", code == 403)
+_old_stored = _row["stored_name"]
+code, res = _comments.comment_attachment_modify(
+    slug, _atid, _a2["id"],
+    {"attachment": {"name": "v2.txt",
+     "data_b64": _b64.b64encode(b"version2").decode()}},
+    actor_id="111", action="replace")
+code2, _h, _data = _comments.comment_attachment_download(
+    slug, _atid, _a2["id"])
+check("attachment replaced in place",
+      code == 200 and code2 == 200 and _data == b"version2"
+      and not os.path.exists(os.path.join(
+          app.DATA, "comment-attachments", slug, _old_stored)))
+_saved = {}
+def _fake_upload(circle, fields, actor=None):
+    _saved.update(fields)
+    return 200, {"id": "drive-file-1"}
+_orig_upload = _drive.drive_upload
+_drive.drive_upload = _fake_upload
+try:
+    code, res = _comments.comment_attachment_save_to_drive(
+        slug, _atid, _a2["id"], {"parent_id": "folder-9"},
+        actor_id="222")
+finally:
+    _drive.drive_upload = _orig_upload
+check("attachment saved to drive",
+      code == 200 and res.get("saved") is True
+      and _saved.get("parent_id") == "folder-9"
+      and _saved.get("name") == "v2.txt"
+      and _b64.b64decode(_saved.get("content_base64") or "")
+      == b"version2")
+code, _r = _comments.comment_attachment_modify(
+    slug, _atid, _a2["id"], {"confirm": True},
+    actor_id="222", action="delete")
+check("attachment delete by other refused", code == 403)
+code, res = _comments.comment_attachment_modify(
+    slug, _atid, _a2["id"], {"confirm": True},
+    actor_id="999", is_admin=True, action="delete")
+code2, _h, _d = _comments.comment_attachment_download(
+    slug, _atid, _a2["id"])
+check("attachment deleted by admin",
+      code == 200 and code2 == 404
+      and res["comments"][-1]["attachments"] == [])
+check("destination picker common",
+      "function pickDriveFolder" in open(os.path.join(
+          os.path.dirname(__file__), "..", "frontend",
+          "files.js")).read()
+      and "pickDriveFolder({title:t.moveFile" in open(os.path.join(
+          os.path.dirname(__file__), "..", "frontend",
+          "files.js")).read()
+      and "saveAttachmentToDrive" in _ticket_js)
 check("save button label plain",
       "save:'保存'" in _i18n_js and "save:'Save'" in _i18n_js
       and "保存してBnderへ反映" not in _i18n_js)

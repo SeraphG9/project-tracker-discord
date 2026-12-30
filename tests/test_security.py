@@ -248,5 +248,83 @@ check("cgi launch secret header",
 check("cgi session header",
       "HTTP_X_PT_SESSION" in cgi and "x-pt-session" in cgi)
 
+# Comment attachments (2026-12-30): encrypted at rest, tamper
+# detected, signed link scoped to one attachment, legacy
+# plaintext rows migrated, stored_name cannot traverse.
+import base64 as _b64
+import comments as comments_mod
+code, res = app.ticket_create(
+    slug, {"title": "sec", "project_id": "main",
+           "start_date": "2026-12-30", "end_date": "2026-12-31"})
+_stid = res["ticket"]["id"]
+code, res = comments_mod.ticket_comment_create(
+    slug, _stid,
+    {"text": "", "attachments": [{"name": "a.html",
+     "mime": "text/html",
+     "data_b64": _b64.b64encode(b"<b>topsecret</b>").decode()}]},
+    actor_id="42", actor_name="User")
+_said = res["comments"][-1]["attachments"][0]["id"]
+_con = app.db(slug)
+_srow = _con.execute(
+    "SELECT * FROM comment_attachments WHERE id=?",
+    (_said,)).fetchone()
+_spath = os.path.join(app.DATA, "comment-attachments", slug,
+                      _srow["stored_name"])
+_blob = open(_spath, "rb").read()
+check("attachment ciphertext at rest",
+      b"topsecret" not in _blob and _blob.startswith(b"PTA1")
+      and oct(os.stat(_spath).st_mode)[-3:] == "600")
+code, _hdrs, _data = comments_mod.comment_attachment_download(
+    slug, _stid, _said)
+check("attachment served as download only",
+      code == 200 and _data == b"<b>topsecret</b>"
+      and dict(_hdrs).get("Content-Type")
+      == "application/octet-stream"
+      and "attachment" in dict(_hdrs).get(
+          "Content-Disposition", ""))
+_tampered = bytearray(_blob); _tampered[25] ^= 1
+open(_spath, "wb").write(bytes(_tampered))
+code, _h, _d = comments_mod.comment_attachment_download(
+    slug, _stid, _said)
+check("tampered attachment refused", code == 404)
+open(_spath, "wb").write(_blob)
+code, _link = comments_mod.comment_attachment_link(
+    slug, _stid, _said, actor="42")
+_token = (_link.get("url") or "").split("token=")[-1]
+from urllib.parse import unquote as _unq
+check("attachment link token scoped",
+      comments_mod._attachment_token_ok(
+          slug, _stid, _said, _unq(_token))
+      and not comments_mod._attachment_token_ok(
+          slug, _stid, _said + 1, _unq(_token))
+      and auth_mod.auth_from_cookie(
+          "pt_session=" + _unq(_token)) is None)
+# Legacy plaintext row migrates on listing.
+_con.execute(
+    "INSERT INTO comment_attachments(ticket_id,comment_ref,"
+    "filename,mime,size,stored_name,created_at)"
+    " VALUES(?,?,?,?,?,?,?)",
+    (_stid, "local-999", "old.txt", "text/plain", 3,
+     "a" * 32, int(time.time())))
+_con.commit()
+os.makedirs(os.path.dirname(_spath), exist_ok=True)
+open(os.path.join(os.path.dirname(_spath), "a" * 32),
+     "wb").write(b"old")
+comments_mod.ticket_comments(slug, _stid)
+_lrow = _con.execute(
+    "SELECT * FROM comment_attachments WHERE stored_name=?",
+    ("a" * 32,)).fetchone()
+check("legacy attachment migrated to ciphertext",
+      open(os.path.join(os.path.dirname(_spath), "a" * 32),
+           "rb").read().startswith(b"PTA1")
+      and str(_lrow["filename"]).startswith("enc:v1:"))
+_con.execute(
+    "UPDATE comment_attachments SET stored_name=? WHERE id=?",
+    ("../../etc/passwd", _said))
+_con.commit()
+code, _h, _d = comments_mod.comment_attachment_download(
+    slug, _stid, _said)
+check("stored_name traversal refused", code == 404)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

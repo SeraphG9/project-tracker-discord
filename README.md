@@ -106,6 +106,7 @@ DMリマインドの定期実行には `deploy/dm-reminders.py` をcron等で回
 | `DISCORD_BOT_TOKEN` | メンバー一覧、議題作成、DM送信 |
 | `DISCORD_REDIRECT_URI` | OAuthコールバックURL |
 | `SESSION_SECRET` | セッション署名（ランダムな長い文字列） |
+| `ATTACHMENT_ENCRYPTION_KEY` | コメント添付ファイルの暗号化キー（任意。未設定時は `SESSION_SECRET` から導出。設定後は変更しないこと。変更すると既存の添付が読めなくなります） |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Drive連携用サービスアカウントキー（任意） |
 
 旧形式のguild別JSONマップ（`BNDER_API_KEYS`、`TEAM_ROLE_IDS` 等）も移行用フォールバックとして一度だけ読みます。

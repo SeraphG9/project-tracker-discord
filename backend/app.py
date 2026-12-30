@@ -655,7 +655,8 @@ def _route_discussions(method, path, query, headers, body, cors, auth, circle_of
         return code, cors, obj
 
 def _route_tickets(method, path, query, headers, body, cors, auth, circle_of):
-    am = re.search(r"/tickets/(\d+)/comments/attachments/(\d+)(/link)?$", path)
+    am = re.search(r"/tickets/(\d+)/comments/attachments/(\d+)"
+                   r"(/link|/replace|/delete|/save-to-drive)?$", path)
     if am and ((method == "GET" and not am.group(3))
                or (method == "POST" and am.group(3))):
         c = circle_of()
@@ -670,10 +671,31 @@ def _route_tickets(method, path, query, headers, body, cors, auth, circle_of):
                 and payload_auth.get("is_member_of_circle")):
             return 401, cors, {"error": "login_required",
                                "detail": "DiscordのActivityから開いてください。"}
-        if method == "POST":
+        if method == "POST" and am.group(3) == "/link":
             code, obj = comments_mod.comment_attachment_link(
                 c, tid, aid,
                 canonical_id((auth or {}).get("uid") or "") or None)
+            return code, cors, obj
+        if method == "POST":
+            # Replace/delete/save-to-drive: member auth only
+            # (checked above; the signed download token never
+            # authorizes a write).
+            try:
+                payload = json.loads(body or b"{}")
+            except ValueError:
+                payload = {}
+            actor = canonical_id((auth or {}).get("uid") or "") or None
+            if am.group(3) == "/save-to-drive":
+                code, obj = comments_mod.\
+                    comment_attachment_save_to_drive(
+                        c, tid, aid, payload, actor)
+                return code, cors, obj
+            code, obj = comments_mod.comment_attachment_modify(
+                c, tid, aid, payload, actor,
+                bool(payload_auth.get("is_admin")),
+                action=am.group(3).lstrip("/"))
+            if code == 200 and obj.get("comments") is None:
+                code, obj = comments_mod.ticket_comments(c, tid)
             return code, cors, obj
         code, extra, obj = comments_mod.comment_attachment_download(
             c, tid, aid)

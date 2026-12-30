@@ -52,7 +52,7 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 <li>チケット、マイルストーン、コメント、担当者、期限、説明などのプロジェクト情報</li>
 <li>組織図におけるセクション、リーダー、代表者、所属、役割</li>
 <li>担当依頼、チームで相談する議題の状態、表示や連携に関する設定</li>
-<li>コメント投稿者のDiscordユーザーIDと表示名（Bnder上では連携用アカウントから投稿される場合があるため、実際の投稿者を表示するために保持します。Bnder未導入のサーバーでは、コメント本文も本アプリに保存します。コメントの添付ファイルは、連携の有無にかかわらず本アプリのサーバーに保存します）</li>
+<li>コメント投稿者のDiscordユーザーIDと表示名（Bnder上では連携用アカウントから投稿される場合があるため、実際の投稿者を表示するために保持します。Bnder未導入のサーバーでは、コメント本文も本アプリに保存します。コメントの添付ファイルは、連携の有無にかかわらず本アプリのサーバーに暗号化して保存します。利用者が「Driveへ保存」を選んだ場合、その添付ファイルは共有ドライブへコピーされます）</li>
 </ul>
 
 <h3>Bnderから取得する情報</h3>
@@ -101,7 +101,7 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 <p>Discordとの連携は、Discordの「ユーザー設定」から認可済みアプリを取り消すことで解除できます。連携を解除しても、本アプリやBnderに既に保存されたプロジェクト情報が自動的に削除されるとは限りません。</p>
 
 <h2>8. 安全管理</h2>
-<p>運営者は、秘密情報をフロントエンドに置かない、編集操作に認証と権限判定を要求する、データベースを公開ディレクトリ外に置くなど、合理的な安全管理措置を講じます。ただし、インターネット上の通信や保存について完全な安全を保証するものではありません。</p>
+<p>運営者は、秘密情報をフロントエンドに置かない、編集操作に認証と権限判定を要求する、データベースとコメントの添付ファイルを公開ディレクトリ外に置き、添付ファイルは暗号化して保存するなど、合理的な安全管理措置を講じます。ただし、インターネット上の通信や保存について完全な安全を保証するものではありません。</p>
 
 <h2>9. 未成年者の利用</h2>
 <p>本アプリは、DiscordおよびBnderの利用条件を満たす利用者を対象とします。未成年者は、保護者の同意など、居住地の法令や各サービスの規約で必要とされる条件を満たしたうえで利用してください。</p>
@@ -132,7 +132,7 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 <li>Project information such as tickets, milestones, comments, assignees, deadlines, and descriptions</li>
 <li>Organization-chart information such as sections, leaders, representatives, memberships, and roles</li>
 <li>Assignment requests, discussion-topic states, and display or integration settings</li>
-<li>The Discord user ID and display name of a comment author, retained so the actual author can be shown when the comment is posted to Bnder through an integration account</li>
+<li>The Discord user ID and display name of a comment author, retained so the actual author can be shown when the comment is posted to Bnder through an integration account. Comment attachments are stored encrypted on the App server whether or not Bnder is linked; when a user chooses Save to Drive, that attachment is copied into the shared drive</li>
 </ul>
 
 <h3>Information from Bnder</h3>
@@ -181,7 +181,7 @@ footer{border-top:1px solid var(--rule);padding:18px 20px;color:var(--muted);fon
 <p>You can revoke the App’s Discord authorization in Discord User Settings. Revoking authorization does not necessarily delete project information already stored in the App or Bnder.</p>
 
 <h2>8. Security</h2>
-<p>We take reasonable security measures, including keeping secrets out of the frontend, requiring authentication and permission checks for editing, and storing databases outside the public web directory. No method of internet transmission or storage can be guaranteed to be completely secure.</p>
+<p>We take reasonable security measures, including keeping secrets out of the frontend, requiring authentication and permission checks for editing, and storing databases and comment attachments outside the public web directory, and encrypting comment attachments at rest. No method of internet transmission or storage can be guaranteed to be completely secure.</p>
 
 <h2>9. Minors</h2>
 <p>The App is intended for users who satisfy the terms of Discord and Bnder. Minors must meet any parental-consent or other requirements imposed by applicable law and those services.</p>

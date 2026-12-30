@@ -582,6 +582,10 @@ dialog#confirmDlg::backdrop{background:rgba(27,24,21,.45)}
 dialog#confirmDlg .tform-actions{justify-content:flex-end}
 dialog#confirmDlg .confirm-form label{display:grid;gap:6px;margin-bottom:18px;font-size:13px;color:var(--muted)}
 dialog#confirmDlg .confirm-field{width:100%;box-sizing:border-box}
+.folder-picker-list{list-style:none;margin:0 0 18px;padding:0;max-height:40dvh;overflow-y:auto;border:1px solid var(--rule)}
+.folder-picker-list li+li{border-top:1px solid var(--rule)}
+.folder-picker-item{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px;cursor:pointer;color:var(--ink);font:inherit}
+.folder-picker-item:hover,.folder-picker-item:focus-visible{background:var(--surface-muted,var(--paper))}
 dialog#previewDlg{border:2px solid var(--ink);border-radius:0;background:var(--paper);
   color:var(--ink);max-width:960px;width:calc(100% - 32px);max-height:calc(100dvh - 40px);
   overflow-y:auto;padding:20px 24px 26px;position:fixed;inset:0;margin:auto;height:fit-content;z-index:10000}
