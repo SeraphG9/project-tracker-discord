@@ -106,6 +106,61 @@ const API_BASE = window.PROJECT_TRACKER_API_BASE ??
 // as X-PT-Session on every API call. The cookie is still set
 // and used where retained (logo <img>, plain links); the
 // backend takes the newest valid session of the two.
+// Debug capture (2026-12-30 user consultation): inside the
+// Discord Activity there is no DevTools, so errors are kept
+// in a small ring buffer and posted to the server, where an
+// admin reads them in 管理者設定 -> デバッグ. Tokens are
+// redacted before anything is stored or sent; the report
+// call itself is never captured (no failure loop), and a
+// failed flush just drops the batch.
+const DEBUG_BUF=[];
+let _debugFlushAt=0;
+const debugRedact=s=>String(s==null?'':s)
+  .replace(/(token|secret|password|access_token|refresh_token)(["'=:\s]+)[^"'\s,&}]+/gi,'$1$2[redacted]')
+  .slice(0,2000);
+function debugPush(type,message,stack,context){
+  try{
+    DEBUG_BUF.push({ts:Date.now(),type:type,
+      message:debugRedact(message),
+      stack:debugRedact(stack||''),
+      context:debugRedact(context||''),
+      build:String(window.PROJECT_TRACKER_BUILD||''),
+      scope:(typeof SCOPE!=='undefined'?SCOPE:''),
+      page:(typeof PAGE!=='undefined'?PAGE:'')});
+    if(DEBUG_BUF.length>50) DEBUG_BUF.splice(0,DEBUG_BUF.length-50);
+    if(DEBUG_BUF.length>=10) debugFlush();
+  }catch(e){}
+}
+async function debugFlush(){
+  const now=Date.now();
+  if(!DEBUG_BUF.length||!CIRCLE||now-_debugFlushAt<15000)
+    return;
+  _debugFlushAt=now;
+  const entries=DEBUG_BUF.splice(0,20);
+  try{
+    await fetch(API_BASE+'/debug/report?circle='
+      +encodeURIComponent(CIRCLE),
+      {method:'POST',credentials:'include',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({entries:entries})});
+  }catch(e){/* dropped on purpose: never loop */}
+}
+setInterval(debugFlush,30000);
+window.addEventListener('error',ev=>{
+  debugPush('error',ev.message||'error',
+    ev.error&&ev.error.stack,
+    (ev.filename||'')+':'+(ev.lineno||''));});
+window.addEventListener('unhandledrejection',ev=>{
+  const r=ev.reason;
+  debugPush('rejection',(r&&r.message)||r,r&&r.stack,'');});
+const _consoleError=console.error.bind(console);
+console.error=function(){
+  _consoleError.apply(null,arguments);
+  debugPush('console',
+    Array.from(arguments).map(a=>
+      a&&a.message?a.message:String(a)).join(' '),
+    (Array.from(arguments).find(a=>a&&a.stack)||{}).stack,'');
+};
 const PT_SESSION_KEY='pt_session_token';
 function cachedSessionToken(){
   try{return sessionStorage.getItem(PT_SESSION_KEY)||'';}
@@ -124,14 +179,28 @@ window.fetch=function(input,init){
   const isApi=API_BASE?url.startsWith(API_BASE)
     :url.startsWith('/api/')||url.startsWith('/auth/');
   const token=isApi?cachedSessionToken():'';
-  if(!token) return _ptFetch(input,init);
-  init=Object.assign({},init);
-  const headers=new Headers(
-    init.headers||(typeof input!=='string'&&input.headers)||{});
-  if(!headers.has('X-PT-Session'))
-    headers.set('X-PT-Session',token);
-  init.headers=headers;
-  return _ptFetch(input,init);
+  if(token){
+    init=Object.assign({},init);
+    const headers=new Headers(
+      init.headers||(typeof input!=='string'&&input.headers)||{});
+    if(!headers.has('X-PT-Session'))
+      headers.set('X-PT-Session',token);
+    init.headers=headers;
+  }
+  const result=_ptFetch(input,init);
+  // Failed API calls go to the debug buffer (never the debug
+  // report call itself). Only method/path/status: no bodies,
+  // no query values beyond the path.
+  if(isApi&&url.indexOf('/debug/')<0){
+    const method=(init&&init.method)||'GET';
+    const path=url.split('?')[0];
+    result.then(res=>{
+      if(!res.ok) debugPush('api',
+        method+' '+path+' -> '+res.status,'','');
+    },e=>debugPush('api',
+      method+' '+path+' -> '+(e&&e.message||e),'',''));
+  }
+  return result;
 };
 const $=s=>document.querySelector(s);
 // Discord Activity CSP (verified 2026-12-28 from the
@@ -210,7 +279,7 @@ function routeFromHash(){
   const parts=p.split('/');
   const [a,b]=parts;
   let scope='team',page='board';
-  if(a==='files'||a==='admin'){scope=a;page='board';}
+  if(a==='files'||a==='admin'||a==='kb'){scope=a;page='board';}
   else if(a==='team'&&TEAM_PAGES.includes(b)){scope='team';page=b;}
   else if(a==='mine'&&MINE_PAGES.includes(b)){scope='mine';page=b;}
   else if(TEAM_PAGES.includes(a)){scope='team';page=a;}
@@ -248,6 +317,7 @@ const noWaitingFor=circle=>
 let NO_WAITING=noWaitingFor(CIRCLE);
 let OPEN_TICKET=null, OPEN_COMMENT=null;
 const hashFor=()=>{
+  if(SCOPE==='kb') return '#kb';
   if(SCOPE==='files'){
     const path=(typeof FILE_PATH!=='undefined')
       ?encodeFilePath(FILE_PATH):'';

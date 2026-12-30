@@ -614,6 +614,16 @@ def _identity_db():
         "CREATE TABLE IF NOT EXISTS launch_destinations("
         "discord_id TEXT PRIMARY KEY,circle TEXT,dest TEXT,"
         "created_at INTEGER)")
+    # source: 'dm' = recorded when a DM was sent, 'press' =
+    # a launch button was actually pressed. Only a press may
+    # navigate an already-open Activity (2026-12-30); a DM
+    # arriving must not hijack the screen being looked at.
+    cols = [r[1] for r in con.execute(
+        "PRAGMA table_info(launch_destinations)")]
+    if "source" not in cols:
+        con.execute(
+            "ALTER TABLE launch_destinations ADD COLUMN "
+            "source TEXT DEFAULT 'dm'")
     con.commit()
     return con
 

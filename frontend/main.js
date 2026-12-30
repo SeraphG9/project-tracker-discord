@@ -14,12 +14,12 @@ function render(){
   }
   renderAuth();
   if(NO_WAITING&&PAGE==='waiting') PAGE='board';
-  const pages=(SCOPE==='files'||SCOPE==='admin'?[]:SCOPE==='team'
+  const pages=(SCOPE==='files'||SCOPE==='admin'||SCOPE==='kb'?[]:SCOPE==='team'
     ? [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work],['people',t.people],['decisions',t.decisions]]
     : [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work]])
     .filter(([id])=>!(NO_WAITING&&id==='waiting'));
   let body;
-  try{body=SCOPE==='files'?pageFiles():SCOPE==='admin'?pageAdmin():{board:pageBoard,waiting:pageWaiting,timeline:pageTimeline,work:pageWork,people:pagePeople,decisions:pageDecisions}[PAGE](list);}
+  try{body=SCOPE==='files'?pageFiles():SCOPE==='admin'?pageAdmin():SCOPE==='kb'?pageKb():{board:pageBoard,waiting:pageWaiting,timeline:pageTimeline,work:pageWork,people:pagePeople,decisions:pageDecisions}[PAGE](list);}
   catch(e){console.error(e);body=`<section class="card"><p class="muted">${esc(t.loadFailed)}: ${esc(e.message||e)}</p></section>`;}
   $('#detail').setAttribute('aria-label',t.ticket);
   $('#app').innerHTML=`
@@ -31,9 +31,9 @@ function render(){
       :`<span class="dis-wrap" data-tip="${esc(t.filesUnset)}"><button disabled>${t.filesScope}</button></span>`}
     ${isAdmin()?`<button class="${SCOPE==='admin'?'on':''}" onclick="goScope('admin')">${t.adminScope}</button>`:''}
     ${(DATA.files&&DATA.files.knowledge_base_url)
-      ?`<a class="kb-link" href="${esc(DATA.files.knowledge_base_url)}" target="_blank" rel="noopener" onclick="return openKnowledgeBase(event,this)">↗ ${t.knowledgeBase}</a>`
-      :`<span class="dis-wrap" data-tip="${esc(t.kbUnset)}"><button disabled>↗ ${t.knowledgeBase}</button></span>`}
-  ${SCOPE==='files'||SCOPE==='admin'?'':editBtn(`<button class="newticket" onclick="openNew()">+ ${t.newTicket}</button>`)}</nav>
+      ?`<button class="${SCOPE==='kb'?'on':''}" onclick="goScope('kb')">${t.knowledgeBase}</button>`
+      :`<span class="dis-wrap" data-tip="${esc(t.kbUnset)}"><button disabled>${t.knowledgeBase}</button></span>`}
+  ${SCOPE==='files'||SCOPE==='admin'||SCOPE==='kb'?'':editBtn(`<button class="newticket" onclick="openNew()">+ ${t.newTicket}</button>`)}</nav>
   <nav class="pagenav">${pages.map(([id,label])=>`<button class="${PAGE===id?'on':''}" onclick="goPage('${id}')">${label}</button>`).join('')}</nav>
   ${body}`;
   const tlSc=document.querySelector('.tl-scroll');
@@ -84,6 +84,87 @@ async function consumeLaunchDestination(apply){
     return (await res.json()).destination||null;
   }catch(e){return null;}
 }
+// Already-open Activity (2026-12-30 user instruction): pressing
+// a Tracker link/button while the Activity is open only focuses
+// the existing frame in Discord -- nothing reloads and no new
+// custom_id arrives, so the open screen stayed where it was.
+// The press itself is recorded server-side (interactions
+// worker -> /launch-destination/record, source='press'), so
+// the open screen polls for a fresh press and navigates
+// itself. DM-send records (source='dm') never navigate an
+// open screen: a DM arriving must not hijack what is being
+// looked at. Polling is visible-only, plus an immediate check
+// when the frame becomes visible/focused again, which is
+// exactly when a button press brings it to the front.
+const _launchBaseline=Math.floor(Date.now()/1000);
+let _launchStamp='', _launchPolling=false;
+function destHash(dest){
+  const t=/^ticket:(\d+)(?::comment:(\d+))?$/.exec(dest||'');
+  if(t) return 'team/board/ticket/'+t[1]
+    +(t[2]?'/comment/'+t[2]:'');
+  const p=/^page:(team|mine|files|admin)-([a-z]+)$/
+    .exec(dest||'');
+  if(p) return p[1]+'/'+p[2];
+  return 'team/'+(dest==='waiting'||dest==='timeline'
+    ?dest:'board');
+}
+async function applyLaunchDest(guildId,dest){
+  if(String(guildId)!==String(CIRCLE)){
+    const u=new URL(location.href);
+    u.searchParams.set('circle',guildId);
+    u.searchParams.set('launch_choice','1');
+    u.searchParams.delete('custom_id');
+    u.searchParams.delete('guild_id');
+    u.hash=destHash(dest);
+    location.href=u.toString();
+    return;
+  }
+  const t=/^ticket:(\d+)(?::comment:(\d+))?$/.exec(dest||'');
+  if(t){
+    const id=Number(t[1]), comment=t[2]?Number(t[2]):null;
+    if(OPEN_TICKET===id&&OPEN_COMMENT===comment) return;
+    SCOPE='team';PAGE='board';render();
+    if(DATA&&DATA.tickets.some(x=>x.id===id))
+      openDetail(id,comment);
+    else{
+      await reloadData(true);
+      if(DATA&&DATA.tickets.some(x=>x.id===id))
+        openDetail(id,comment);
+    }
+    return;
+  }
+  const p=/^page:(team|mine|files|admin)-([a-z]+)$/
+    .exec(dest||'');
+  const scope=p?p[1]:'team';
+  const page=p?p[2]:(dest==='waiting'||dest==='timeline'
+    ?dest:'board');
+  if(SCOPE===scope&&PAGE===page&&!OPEN_TICKET) return;
+  if(OPEN_TICKET&&!await confirmDiscard()) return;
+  SCOPE=scope;PAGE=page;OPEN_TICKET=null;OPEN_COMMENT=null;
+  closeModal();setHash();render();window.scrollTo(0,0);
+  if(scope==='files'&&DATA) loadFiles();
+}
+async function pollLaunchDestination(){
+  if(!IN_DISCORD||_launchPolling||!DATA
+     ||document.visibilityState!=='visible') return;
+  _launchPolling=true;
+  try{
+    const d=await consumeLaunchDestination(true);
+    if(!d||d.source!=='press') return;
+    if((d.created_at||0)<_launchBaseline-1) return;
+    const stamp=d.created_at+'|'+d.dest+'|'+d.guild_id;
+    if(stamp===_launchStamp) return;
+    _launchStamp=stamp;
+    await applyLaunchDest(d.guild_id,d.dest);
+  }catch(e){}finally{_launchPolling=false;}
+}
+if(IN_DISCORD){
+  setInterval(pollLaunchDestination,10000);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')
+      pollLaunchDestination();});
+  window.addEventListener('focus',pollLaunchDestination);
+}
 // Old DM button, pending destination already consumed/expired
 // and Discord did not hand over the custom_id: rebuild pickable
 // choices from this person's reminder history on the server,
@@ -114,10 +195,7 @@ function openLaunchChoice(guildId,dest){
   u.searchParams.set('launch_choice','1');
   u.searchParams.delete('custom_id');
   u.searchParams.delete('guild_id');
-  const m=/^ticket:(\d+)$/.exec(dest||'');
-  u.hash=m?'team/board/ticket/'+m[1]
-    :'team/'+(dest==='waiting'?'waiting'
-      :dest==='timeline'?'timeline':'board');
+  u.hash=destHash(dest);
   location.href=u.toString();
 }
 function activityLaunchUrl(){
@@ -227,15 +305,15 @@ function showCirclePicker(resolved){
         SCOPE='team';PAGE='board';HASH_TICKET=null;
         _pendingDestChoices=dests;
       }else{
-        const m=/^(waiting|timeline|board|ticket:(\d+))$/
+        const t=/^ticket:(\d+)(?::comment:(\d+))?$/
           .exec(dests[0]||'');
-        if(m){
-          SCOPE='team';
-          PAGE=m[1]==='waiting'?'waiting'
-            :m[1]==='timeline'?'timeline':'board';
-          HASH_TICKET=m[2]?Number(m[2]):null;
-          HASH_COMMENT=null;
-        }
+        const pg=/^page:(team|mine|files|admin)-([a-z]+)$/
+          .exec(dests[0]||'');
+        SCOPE=pg?pg[1]:'team';
+        PAGE=pg?pg[2]:(dests[0]==='waiting'
+          ||dests[0]==='timeline'?dests[0]:'board');
+        HASH_TICKET=t?Number(t[1]):null;
+        HASH_COMMENT=t&&t[2]?Number(t[2]):null;
       }
     }else{
       // No pending destination: an existing DM button whose

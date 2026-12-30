@@ -46,7 +46,8 @@ def _dm_components(circle, items):
                 CIRCLE_IDS[circle], it["dest"], i)}]})
     return rows
 
-def _record_launch_destination(discord_id, circle, items, now=None):
+def _record_launch_destination(discord_id, circle, items, now=None,
+                               source="dm"):
     """Pending destinations for the DM just sent: every item's
     destination, in DM order (2026-12-29: collapsing several
     items to "board" lost the ticket the button pointed at, so
@@ -62,11 +63,12 @@ def _record_launch_destination(discord_id, circle, items, now=None):
     con = _identity_db()
     con.execute(
         "INSERT INTO launch_destinations(discord_id,circle,dest,"
-        "created_at) VALUES(?,?,?,?) ON CONFLICT(discord_id) DO "
+        "created_at,source) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(discord_id) DO "
         "UPDATE SET circle=excluded.circle,dest=excluded.dest,"
-        "created_at=excluded.created_at",
+        "created_at=excluded.created_at,source=excluded.source",
         (str(discord_id), circle, json.dumps(dests),
-         int(now or time.time())))
+         int(now or time.time()), source))
     con.commit()
     con.close()
 
@@ -80,10 +82,15 @@ def record_pressed_destination(discord_id, guild_id, dest, now=None):
     uid = canonical_id(discord_id or "")
     if not circle or not uid:
         return False
-    if not re.match(r"^(waiting|timeline|board|ticket:\d+)$",
-                    dest or ""):
+    if not re.match(
+            r"^(waiting|timeline|board"
+            r"|ticket:\d+(?::comment:\d+)?"
+            r"|page:(?:team|mine|files|admin)"
+            r"-(?:board|waiting|timeline|work|people"
+            r"|decisions))$", dest or ""):
         return False
-    _record_launch_destination(uid, circle, [{"dest": dest}], now)
+    _record_launch_destination(uid, circle, [{"dest": dest}], now,
+                               source="press")
     return True
 
 # A reminder button may be pressed long after the DM arrived;
@@ -109,7 +116,8 @@ def consume_launch_destination(discord_id, apply):
         return None
     con = _identity_db()
     row = con.execute(
-        "SELECT circle,dest,created_at FROM launch_destinations"
+        "SELECT circle,dest,created_at,source "
+        "FROM launch_destinations"
         " WHERE discord_id=?", (uid,)).fetchone()
     expired = row is not None and (
         int(time.time()) - int(row["created_at"] or 0)
@@ -130,12 +138,18 @@ def consume_launch_destination(discord_id, apply):
     except ValueError:
         dests = [row["dest"]]
     dests = [d for d in dests
-             if re.match(r"^(waiting|timeline|board|ticket:\d+)$",
-                         str(d or ""))]
+             if re.match(
+                 r"^(waiting|timeline|board"
+                 r"|ticket:\d+(?::comment:\d+)?"
+                 r"|page:(?:team|mine|files|admin)"
+                 r"-(?:board|waiting|timeline|work|people"
+                 r"|decisions))$", str(d or ""))]
     if not dests:
         dests = ["board"]
     return {"guild_id": CIRCLE_IDS[row["circle"]],
-            "dest": dests[0], "dests": dests}
+            "dest": dests[0], "dests": dests,
+            "created_at": int(row["created_at"] or 0),
+            "source": row["source"] or "dm"}
 
 def resolve_launch_candidates(discord_id):
     """Destinations an old DM button could mean, rebuilt from

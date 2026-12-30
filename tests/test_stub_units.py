@@ -77,6 +77,65 @@ _choices = reminders.resolve_launch_candidates(
     "333333333333333333")["choices"]
 check("launch choices from history",
       any(c["dest"] == f"ticket:{_tid2}" for c in _choices))
+# Already-open Activity navigation: a button press is recorded
+# with source='press' (a DM send is 'dm' and must not hijack
+# an open screen), comment/page destinations are accepted,
+# and consume reports source + created_at for the poll.
+check("press destination recorded",
+      reminders.record_pressed_destination(
+          "444444444444444444", "111111111111111111",
+          "ticket:7:comment:3"))
+_pd = reminders.consume_launch_destination(
+    "444444444444444444", True)
+check("press destination source",
+      _pd and _pd["dest"] == "ticket:7:comment:3"
+      and _pd["source"] == "press" and _pd["created_at"] > 0)
+check("press page destination",
+      reminders.record_pressed_destination(
+          "444444444444444444", "111111111111111111",
+          "page:files-board"))
+reminders._record_launch_destination(
+    "444444444444444444", slug, [{"dest": "board"}])
+check("dm destination source",
+      reminders.consume_launch_destination(
+          "444444444444444444", True)["source"] == "dm")
+_main_js = open(os.path.join(
+    os.path.dirname(__file__), "..", "frontend",
+    "main.js")).read()
+check("open activity polls press destination",
+      "pollLaunchDestination" in _main_js
+      and "d.source!=='press'" in _main_js)
+# Debug reports: stored per circle, tokens redacted, read
+# back newest first (admin check itself is in routing).
+import debuglog
+code, _r = debuglog.debug_report(slug, "555", {"entries": [
+    {"ts": 1, "type": "error",
+     "message": "boom token=abc123", "stack": "s"}]})
+code2, _rep = debuglog.debug_reports(slug)
+check("debug report stored and redacted",
+      code == 200 and code2 == 200
+      and "abc123" not in json.dumps(_rep)
+      and "[redacted]" in json.dumps(_rep))
+code, _r = debuglog.debug_report(slug, "555", {"entries": []})
+check("debug report empty refused", code == 400)
+# Knowledge base sanitizer: scripts/forms dropped, same-origin
+# links stay in-app, external links marked, handlers stripped.
+import kb as _kb
+_san = _kb._Sanitizer(
+    "https://kb.example.com/team/",
+    ("https", "kb.example.com", None), lambda u: "")
+_san.feed(
+    "<title>T</title><p onclick='x()'>hi"
+    "<script>alert(1)</script>"
+    "<a href='/team/page'>in</a>"
+    "<a href='https://other.example.com/'>out</a>"
+    "<form><input></form></p>")
+_html_out = "".join(_san.out)
+check("kb sanitizer",
+      "alert" not in _html_out and "onclick" not in _html_out
+      and 'data-kb-path="/team/page"' in _html_out
+      and 'data-kb-external="1"' in _html_out
+      and _san.title == "T")
 # DM due items empty for fresh circle
 items = reminders._dm_due_items(slug, 0)
 check("dm due empty", isinstance(items, (list, dict)))

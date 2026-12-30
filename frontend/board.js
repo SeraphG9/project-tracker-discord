@@ -486,7 +486,7 @@ function goScope(scope){
   pushNav();
   SCOPE=scope; OPEN_TICKET=null; OPEN_COMMENT=null; closeModal();
   if(scope==='mine'&&!MINE_PAGES.includes(PAGE)) PAGE='board';
-  if(scope==='files'||scope==='admin') PAGE='board';
+  if(scope==='files'||scope==='admin'||scope==='kb') PAGE='board';
   setHash(); render(); window.scrollTo(0,0);
 }
 function goMember(name,id){MEMBER=name;MEMBER_ID=id||'';render();}

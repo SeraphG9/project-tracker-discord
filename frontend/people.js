@@ -401,11 +401,64 @@ document.addEventListener('click',event=>{
   event.preventDefault();
   openExternal(url.href);
 });
-function openKnowledgeBase(event,link){
-  if(!IN_DISCORD) return true;
-  event.preventDefault();
-  openExternal(link.href);
-  return false;
+// Knowledge base inside the app (2026-12-30 user
+// instruction): the backend fetches the admin-configured KB
+// origin and returns a sanitized fragment, rendered here.
+// Same-origin links stay in this view; external links open
+// in the browser; the external-open button is the fallback
+// for login-required or script-heavy pages.
+let KB_STATE={path:'',title:'',html:'',error:'',loading:false,
+              loaded:false};
+function pageKb(){
+  const t=T[LANG];
+  if(!KB_STATE.loaded&&!KB_STATE.loading) loadKb('');
+  const url=(DATA.files&&DATA.files.knowledge_base_url)||'';
+  return `<section class="card"><h2>${esc(KB_STATE.title||t.knowledgeBase)}</h2>
+    <p class="muted">${esc(t.kbNote)}</p>
+    <div class="tform-actions" style="justify-content:flex-start">
+      <button type="button" class="btn-small" onclick="loadKb('')">${esc(t.kbBack)}</button>
+      ${url?`<button type="button" class="btn-small" onclick="openExternal('${esc(url)}')">${esc(t.kbExternal)}</button>`:''}
+    </div>
+    ${KB_STATE.loading?`<p class="muted">${esc(t.loading)}</p>`
+      :KB_STATE.error?`<p class="muted">${esc(t.failed)}: ${esc(KB_STATE.error)}</p>`
+      :`<div class="kb-body" onclick="kbClick(event)">${KB_STATE.html}</div>`}
+    </section>`;
+}
+async function loadKb(path){
+  KB_STATE.loading=true;KB_STATE.error='';
+  if(SCOPE==='kb'&&DATA) render();
+  try{
+    const res=await fetch(API_BASE+'/kb?circle='
+      +encodeURIComponent(CIRCLE)
+      +(path?'&path='+encodeURIComponent(path):''),
+      {credentials:'include'});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(
+      (data.detail||data.error||res.status));
+    KB_STATE={path:data.path||'',title:data.title||'',
+      html:data.html||'',error:'',loading:false,loaded:true};
+  }catch(e){
+    KB_STATE.loading=false;KB_STATE.loaded=true;
+    KB_STATE.error=e.message||String(e);
+  }
+  if(SCOPE==='kb'&&DATA) render();
+}
+function kbClick(event){
+  const a=event.target.closest&&event.target.closest('a');
+  if(!a) return;
+  if(a.dataset.kbPath!=null){
+    event.preventDefault();
+    loadKb(a.dataset.kbPath);
+    window.scrollTo(0,0);
+  }else if(a.dataset.kbExternal){
+    event.preventDefault();
+    openExternal(a.href);
+  }else if((a.getAttribute('href')||'').startsWith('#')){
+    // In-page anchor: let the browser handle it.
+  }else{
+    event.preventDefault();
+    openExternal(a.href);
+  }
 }
 function loginBanner(){
   if(AUTH&&AUTH.authenticated) return '';
@@ -1234,8 +1287,69 @@ function pageAdmin(){
         `<p class="sub">${DATA.dm_reminder_setting.enabled?t.dmOn:t.dmOff}</p>`
         +noteHtml(t.dmReminderShort,bnderOn()?t.dmReminderNote:t.dmReminderNoteNoBnder)
         +btn(`setDmReminders(${DATA.dm_reminder_setting.enabled?'false':'true'})`,
-             DATA.dm_reminder_setting.enabled?t.dmTurnOff:t.dmTurnOn)):'');
+             DATA.dm_reminder_setting.enabled?t.dmTurnOff:t.dmTurnOn)):'')
+    +section(t.debugTitle,
+        `<p class="muted">${esc(t.debugNote)}</p>`
+        +btn('loadDebugInfo()',t.debugLoad)
+        +`<div id="debugOut"></div>`);
 }
+// Debug view (admin only, 2026-12-30): the Activity has no
+// DevTools, so the current screen state and the errors the
+// frontend captured (this session's buffer plus the batches
+// stored server-side) are shown here as copyable text.
+let DEBUG_TEXT='';
+function debugStateText(){
+  const lines=[
+    'build: '+(window.PROJECT_TRACKER_BUILD||''),
+    'inDiscord: '+IN_DISCORD,
+    'circle: '+(CIRCLE||''),
+    'scope/page: '+SCOPE+'/'+PAGE,
+    'openTicket: '+(OPEN_TICKET||''),
+    'auth: authenticated='+(AUTH&&AUTH.authenticated)
+      +' member='+(AUTH&&AUTH.is_member_of_circle)
+      +' admin='+(AUTH&&AUTH.is_admin),
+    'sdkReady: '+DISCORD_SDK_IS_READY,
+    'launchDest: '+(_launchDest
+      ?_launchDest.guild+'/'+(_launchDest.dest||'board')
+      :'none'),
+    'customIdPresent: '+params.has('custom_id'),
+    'guildIdPresent: '+params.has('guild_id'),
+    'hash: '+location.hash,
+    'userAgent: '+navigator.userAgent];
+  return lines.join('\n');
+}
+async function loadDebugInfo(){
+  const t=T[LANG], out=$('#debugOut');
+  if(out) out.innerHTML=`<p class="muted">${esc(t.loading)}</p>`;
+  await debugFlush();
+  let reports=[];
+  try{
+    const res=await fetch(API_BASE+'/debug/reports?circle='
+      +encodeURIComponent(CIRCLE)+'&limit=50',
+      {credentials:'include'});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.error||res.status);
+    reports=data.reports||[];
+  }catch(e){
+    if(out) out.innerHTML=`<p class="muted">${esc(t.failed)}: ${esc(e.message)}</p>`;
+    return;
+  }
+  const fmt=e=>new Date(e.ts||0).toISOString()+' ['+e.type+'] '
+    +e.message+(e.context?' ('+e.context+')':'')
+    +(e.stack?'\n'+e.stack:'');
+  const serverLines=reports.flatMap(r=>
+    (r.entries||[]).map(fmt));
+  DEBUG_TEXT=debugStateText()
+    +'\n\n--- this session ---\n'
+    +(DEBUG_BUF.length?DEBUG_BUF.map(fmt).join('\n')
+      :t.debugNone)
+    +'\n\n--- stored reports (newest first) ---\n'
+    +(serverLines.length?serverLines.join('\n'):t.debugNone);
+  if(out) out.innerHTML=
+    `<p><button type="button" class="btn-small" onclick="copyDebugInfo(this)">${esc(t.debugCopy)}</button></p>`
+    +`<pre class="debug-pre">${esc(DEBUG_TEXT)}</pre>`;
+}
+function copyDebugInfo(btn){copyText(DEBUG_TEXT,btn);}
 async function setDmReminders(enabled){
   const t=T[LANG];
   try{
