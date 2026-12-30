@@ -190,6 +190,14 @@ for _needle in ("const hasFsa=!IN_DISCORD\n    &&typeof window.showSaveFilePicke
                 "dropWatch:'Watching started"):
     check("edit drop-watch wiring: " + _needle[:40],
           _needle in _edit_html)
+# edit page download: SDK bundle preloaded in head and
+# openExternalLink not gated on ready() (in-frame navigation
+# can miss the HANDSHAKE, so ready() may never resolve).
+check("edit sdk bundle in head",
+      '<script src="discord-sdk.bundle.js"' in _edit_html)
+check("edit openExternal not gated on ready",
+      "sdk ready timeout" not in _edit_html
+      and "sdk.commands.openExternalLink({url})" in _edit_html)
 check("edit pickers excluded in Activity",
       "const hasFsa=typeof window.showSaveFilePicker" not in _edit_html
       and "const hasDir=typeof window.showDirectoryPicker"

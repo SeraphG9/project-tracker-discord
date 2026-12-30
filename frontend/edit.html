@@ -57,19 +57,22 @@ dialog input{width:100%;font:inherit;padding:6px;margin:6px 0}
 </section>
 </main>
 <dialog id="confirmDlg"><p id="confirmMsg"></p>
+<p id="confirmDetail" class="meta"></p>
 <input id="confirmInput" readonly hidden>
 <div><button id="confirmOk"></button>
 <button id="confirmCancel" class="secondary"></button></div></dialog>
 <script src="config.js" onerror="void 0"></script>
+<script src="discord-sdk.bundle.js" onerror="void 0"></script>
 <script>
 'use strict';
 // Edit session page (2026-12-29). Reached by plain same-frame
 // navigation from the file list, inside the Activity or in a
-// browser. The save/directory pickers are tried first; in a
-// cross-origin iframe (the Discord Activity) Chromium rejects
-// them with SecurityError by spec, so there the downloaded
-// file/folder is dropped once, its handle is taken from the
-// drop, and that handle is watched instead.
+// browser. In a plain browser the save/directory pickers
+// write the file out and it is watched. Inside the Discord
+// Activity the pickers are always refused, so they are not
+// offered there: the downloaded file/folder is dropped once,
+// its handle is taken from the drop, and that handle is
+// watched instead.
 // The one-file token arrives in the fragment, is removed from
 // the address bar at once, and is kept only in sessionStorage.
 // Same-origin by default (this page is served from the API
@@ -199,6 +202,7 @@ function showConfirm(message,okLabel){
   return new Promise(resolve=>{
     const d=$('confirmDlg');
     $('confirmMsg').textContent=message;
+    $('confirmDetail').textContent='';
     $('confirmInput').hidden=true;
     const ok=$('confirmOk'),cancel=$('confirmCancel');
     ok.textContent=okLabel||T.ok;cancel.textContent=T.backLabel;
@@ -209,9 +213,10 @@ function showConfirm(message,okLabel){
     d.showModal();ok.focus();
   });
 }
-function showLinkFallback(url){
+function showLinkFallback(url,detail){
   const d=$('confirmDlg');
   $('confirmMsg').textContent=T.externalFailed;
+  $('confirmDetail').textContent=detail||'';
   const input=$('confirmInput');
   input.hidden=false;input.value=url;
   const ok=$('confirmOk'),cancel=$('confirmCancel');
@@ -227,8 +232,8 @@ function showLinkFallback(url){
 // Discord the file is handed to the device browser through
 // the SDK's openExternalLink with a short-lived signed URL
 // (edit-download-link), exactly like the file list does.
-// The SDK handshake starts at load; creating the instance
-// lazily on click is the path that timed out before.
+// The SDK instance is created at load; creating it lazily
+// on click is the path that timed out before.
 let sdkPromise=null;
 function ensureSdk(){
   if(!IN_DISCORD)return Promise.resolve(null);
@@ -245,19 +250,29 @@ function ensureSdk(){
       }
       const sdk=new window.DiscordSDK(
         (window.PROJECT_TRACKER_CONFIG||{}).discordClientId||'');
+      // Answer the client's HANDSHAKE if it comes; do not
+      // gate commands on ready() resolving. This page is
+      // reached by in-frame navigation, and the client may
+      // have handshaken with the previous document (or sent
+      // HANDSHAKE before this document's listener existed),
+      // so ready() can stay pending forever here even though
+      // commands still reach the client (2026-12-30: download
+      // fell back to the copy-link dialog after the ready
+      // wait). The bundle is also loaded in <head> so the
+      // listener is registered as early as possible.
       sdk.ready().catch(()=>{});
       return sdk;
     })();
   }
-  return sdkPromise.then(sdk=>Promise.race([sdk.ready().then(()=>sdk),
-    new Promise((_,rej)=>setTimeout(
-      ()=>rej(new Error('sdk ready timeout')),6000))]));
+  return sdkPromise;
 }
 if(IN_DISCORD)ensureSdk().catch(()=>{});
 async function openExternal(url){
   if(!IN_DISCORD){window.open(url,'_blank','noopener');return true;}
   try{
     const sdk=await ensureSdk();
+    if(!sdk||!sdk.commands||!sdk.commands.openExternalLink)
+      throw new Error('openExternalLink unavailable');
     const result=await Promise.race([
       sdk.commands.openExternalLink({url}),
       new Promise((_,rej)=>setTimeout(
@@ -268,7 +283,8 @@ async function openExternal(url){
   }catch(e){
     try{const w=window.open(url,'_blank','noopener');if(w)return true;}
     catch(_){}
-    showLinkFallback(url);
+    showLinkFallback(url,
+      String((e&&(e.message||e.code))||e||'').slice(0,200));
     return false;
   }
 }
