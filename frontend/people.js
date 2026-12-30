@@ -1116,13 +1116,15 @@ function openEditTopic(id){
   openModal(`<div class="detail-head"><h2>${t.editTopic}</h2></div>
   <form id="topicEditForm" class="tform" novalidate>
     ${noteHtml(t.topicEditShort,t.topicEditNote)}
-    <label><span>${t.topicTitle}${reqMark()}</span><input name="title" required maxlength="100" value="${esc(d.title)}"></label>
-    <label><span>${t.description}${reqMark()}</span><textarea name="description" rows="5" maxlength="2000" required>${esc(d.description||'')}</textarea></label>
+    <ol class="form-steps">
+    <li><label><span>${t.topicTitle}${reqMark()}</span><input name="title" required maxlength="100" value="${esc(d.title)}"></label></li>
+    <li><label><span>${t.description}${reqMark()}</span><textarea name="description" rows="5" maxlength="2000" required>${esc(d.description||'')}</textarea></label>
     ${d.image_url?`<img class="disc-image" src="${esc(d.image_url)}" alt="">`:''}
     <label>${t.topicImageReplace}<input type="file" name="image" accept="image/*"></label>
-    ${d.image_url?`<label><input type="checkbox" name="remove_image"> ${t.removeTopicImage}</label>`:''}
-    <div class="tform-actions"><button type="submit" class="primary">${t.saveTopic}</button>
-      <button type="button" onclick="backToDiscussion('${d.id}')">${t.cancel}</button></div>
+    ${d.image_url?`<label><input type="checkbox" name="remove_image"> ${t.removeTopicImage}</label>`:''}</li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.saveTopic}</button>
+      <button type="button" onclick="backToDiscussion('${d.id}')">${t.cancel}</button></div></li>
+    </ol>
     <p id="topicEditResult" class="muted"></p>
   </form>`);
   $('#topicEditForm').onsubmit=async ev=>{
@@ -1264,10 +1266,12 @@ function openIdentityLinks(message){
   <form id="identityForm" class="tform" novalidate>
     ${noteHtml(t.identityShort,t.identityNote)}
     ${rows||`<p class="muted">${t.identityNone}</p>`}
-    <label><span>${t.identityMain}${reqMark()}</span><select name="primary_id" required>${mainOpts}</select></label>
-    <label><span>${t.identitySub}${reqMark()}</span><select name="alias_id" required>${subOpts}</select></label>
-    <div class="tform-actions"><button type="submit" class="primary">${t.identityLinkBtn}</button>
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+    <ol class="form-steps">
+    <li><label><span>${t.identityMain}${reqMark()}</span><select name="primary_id" required>${mainOpts}</select></label></li>
+    <li><label><span>${t.identitySub}${reqMark()}</span><select name="alias_id" required>${subOpts}</select></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.identityLinkBtn}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
     <p id="identityResult" class="muted">${esc(message||'')}</p>
   </form>`);
   const form=$('#identityForm');
@@ -1309,12 +1313,14 @@ function openDriveSetting(){
   openModal(`<div class="detail-head"><h2>${t.driveSetting}</h2></div>
   <form id="driveForm" class="tform" novalidate>
     ${noteHtml(t.driveRootShort,t.driveRootNote)}
-    ${s.service_account_email?`<p class="muted">${t.driveSaEmail}: ${esc(s.service_account_email)}</p>`
-      :`<p class="muted">${t.driveSaMissing}</p>`}
-    <label><span>${t.driveRoot}</span><input name="root_id" value="${esc(s.root_id||'')}" placeholder="0AAh… / https://drive.google.com/drive/folders/…"></label>
-    <label><span>${t.kbUrl}</span><input name="knowledge_base_url" value="${esc(s.knowledge_base_url||'')}" placeholder="https://…"></label>
-    <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+    <ol class="form-steps">
+    <li>${s.service_account_email?`<p class="muted">${t.driveSaEmail}: ${esc(s.service_account_email)}</p>`
+      :`<p class="muted">${t.driveSaMissing}</p>`}</li>
+    <li><label><span>${t.driveRoot}</span><input name="root_id" value="${esc(s.root_id||'')}" placeholder="0AAh… / https://drive.google.com/drive/folders/…"></label>
+    <label><span>${t.kbUrl}</span><input name="knowledge_base_url" value="${esc(s.knowledge_base_url||'')}" placeholder="https://…"></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
     <p id="driveResult" class="muted"></p>
   </form>`);
   $('#driveForm').onsubmit=async ev=>{
@@ -1339,9 +1345,11 @@ function openBnderSetting(){
   <form id="bnderForm" class="tform" novalidate>
     ${noteHtml(t.bnderKeyShort,t.bnderKeyNote)}
     <p class="sub">${t.bnderKey}: ${s.configured?t.bnderConfigured:t.adminUnset}</p>
-    <label><span>${t.bnderKey}</span><input name="api_key" type="password" autocomplete="off" placeholder="${esc(t.bnderKeyPlaceholder)}"></label>
-    <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+    <ol class="form-steps">
+    <li><label><span>${t.bnderKey}</span><input name="api_key" type="password" autocomplete="off" placeholder="${esc(t.bnderKeyPlaceholder)}"></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
     <p id="bnderResult" class="muted"></p>
   </form>`);
   $('#bnderForm').onsubmit=async ev=>{
@@ -1361,10 +1369,12 @@ function openLogoSetting(message){
   <form id="logoForm" class="tform" novalidate>
     ${noteHtml(t.logoShort,t.logoNote)}
     ${DATA.logo?`<p><img style="height:64px;max-width:320px;object-fit:contain" src="${esc(API_BASE+'/api/logo?circle='+encodeURIComponent(CIRCLE)+'&v='+encodeURIComponent(DATA.logo.updated_at))}" alt=""></p>`:''}
-    <label><span>${t.logoChoose}</span><input name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"></label>
-    <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
+    <ol class="form-steps">
+    <li><label><span>${t.logoChoose}</span><input name="logo" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
       ${DATA.logo?`<button type="button" id="logoRemove">${t.logoRemove}</button>`:''}
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
     <p id="logoResult" class="muted">${esc(message||'')}</p>
   </form>`);
   const form=$('#logoForm');
@@ -1398,12 +1408,14 @@ function openMemberRoleSetting(){
   openModal(`<div class="detail-head"><h2>${t.memberRole}</h2></div>
   <form id="memberRoleForm" class="tform" novalidate>
     ${noteHtml(t.memberRoleShort,t.memberRoleNote)}
-    <label><span>${t.memberRole}</span><select name="role_id">
+    <ol class="form-steps">
+    <li><label><span>${t.memberRole}</span><select name="role_id">
       <option value=""${cur?'':' selected'}>${t.memberRoleUnset}</option>
       ${(s.roles||[]).map(r=>`<option value="${esc(r.id)}"${r.id===cur?' selected':''}>${esc(r.name)}</option>`).join('')}
-    </select></label>
-    <div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+    </select></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
     <p id="memberRoleResult" class="muted"></p>
   </form>`);
   $('#memberRoleForm').onsubmit=async ev=>{
@@ -1433,17 +1445,18 @@ function openRoleImport(){
   openModal(`<div class="detail-head"><h2>${t.importRolesTitle}</h2></div>
   <form id="roleImportForm" class="tform" novalidate>
     ${noteHtml(t.importRolesShort,t.importRolesNote)}
-    ${roles.length?`<label><span>${t.importRolesSearch}</span><input name="q" type="search" oninput="filterRoleImport(this)"></label>
+    ${roles.length?`<ol class="form-steps"><li><label><span>${t.importRolesSearch}</span><input name="q" type="search" oninput="filterRoleImport(this)"></label>
     <div class="tform-actions">
       <button type="button" class="btn-small" onclick="setRoleImportChecks(true)">${t.importRolesAll}</button>
       <button type="button" class="btn-small" onclick="setRoleImportChecks(false)">${t.importRolesNone}</button>
     </div>
     <div class="role-import-list" id="roleImportList">${roles.map(row).join('')}</div>
     <label class="org-assign"><input type="checkbox" name="include_members" checked onchange="this.form.sync_members.disabled=!this.checked"> ${t.importRolesMembers}</label>
-    <label class="org-assign"><input type="checkbox" name="sync_members"> ${t.importRolesSync}</label>`
-    :`<p class="muted">${t.importRolesEmpty}</p>`}
-    <div class="tform-actions">${roles.length?`<button type="submit" class="primary">${t.importRolesBtn}</button>`:''}
-      <button type="button" onclick="closeDetail()">${t.close}</button></div>
+    <label class="org-assign"><input type="checkbox" name="sync_members"> ${t.importRolesSync}</label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.importRolesBtn}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li></ol>`
+    :`<p class="muted">${t.importRolesEmpty}</p>
+    <div class="tform-actions"><button type="button" onclick="closeDetail()">${t.close}</button></div>`}
     <p id="roleImportResult" class="muted"></p>
   </form>`);
   const form=$('#roleImportForm');

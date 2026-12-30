@@ -91,9 +91,26 @@ const tip=text=>`<button type="button" class="tip" data-tip="${esc(text)}" aria-
 // Always-visible help is one short action-first sentence; the
 // long explanation (limits, exceptions) folds into <details>
 // (In-App Help Unslop Rules, docs/help-writing-rules.md).
+// Inside the fold, one point per line: lines starting "1. "
+// render as numbered steps (the edit page's form), the rest
+// as bullets -- never one dense paragraph.
+function detailHtml(detail){
+  const lines=String(detail).split('\n').map(s=>s.trim()).filter(Boolean);
+  let html='',i=0;
+  while(i<lines.length){
+    const steps=/^\d+\.\s/.test(lines[i]);
+    const group=[];
+    while(i<lines.length&&/^\d+\.\s/.test(lines[i])===steps)
+      group.push(lines[i++].replace(/^\d+\.\s/,''));
+    const tag=steps?'ol':'ul';
+    html+=`<${tag} class="help-points${steps?' help-steps':''}">`
+      +group.map(s=>`<li>${esc(s)}</li>`).join('')+`</${tag}>`;
+  }
+  return html;
+}
 const noteHtml=(short,detail)=>`<p class="muted help-note">${esc(short)}</p>`
   +(detail&&detail!==short
-    ?`<details class="help-details"><summary>${esc(T[LANG].more)}</summary><p class="muted">${esc(detail)}</p></details>`:'');
+    ?`<details class="help-details"><summary>${esc(T[LANG].more)}</summary>${detailHtml(detail)}</details>`:'');
 let TIP_EL=null, TIP_FOR=null, TIP_PINNED=false;
 function showTip(el){
   const text=el&&el.dataset?el.dataset.tip:'';

@@ -280,6 +280,13 @@ body.tl-dragging-body{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .help-details{margin:2px 0 8px}
 .help-details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .help-details p{margin:4px 0}
+.help-details .help-points{font-size:13.5px;color:var(--muted);margin:4px 0}
+ol.help-steps{list-style:decimal}
+/* Procedure dialogs: the controls sit inside numbered steps,
+   the edit page's form, so the order to operate in is visible. */
+.form-steps{margin:0;padding-left:22px;display:grid;gap:14px}
+.form-steps>li{display:grid;gap:8px}
+.form-steps>li::marker{font-weight:700;color:var(--muted)}
 section.card{scroll-margin-top:76px}h3[id]{scroll-margin-top:76px}.row[id]{scroll-margin-top:76px}
 .rel{font-size:12px;margin-top:3px;color:var(--muted)}
 details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:13.5px}

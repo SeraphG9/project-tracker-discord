@@ -325,5 +325,28 @@ check("copy inside top dialog, edit page fallback",
       and "T.copyFailed" in _edit_html
       and "T.copied" in _edit_html)
 
+# Long explanations in the edit page's steps form (2026-12-30
+# user instruction): folded *Note text is one point per line,
+# procedure lines numbered, rendered as steps/bullets -- never
+# one dense paragraph; help operation sections are numbered;
+# procedure dialogs put their controls inside the steps.
+_board_js = open(os.path.join(os.path.dirname(__file__), "..",
+                              "frontend", "board.js"),
+                 encoding="utf-8").read()
+_i18n_js = open(os.path.join(os.path.dirname(__file__), "..",
+                             "frontend", "i18n.js"),
+                encoding="utf-8").read()
+check("folded notes render as steps/bullets, notes are per-line",
+      "function detailHtml(detail)" in _board_js
+      and "help-steps" in _board_js
+      and "identityNote:'1. " in _i18n_js
+      and "driveRootNote:'1. " in _i18n_js
+      and "dmReminderNote:'Task Manager" in _i18n_js
+      and "\\n" in _i18n_js)
+check("help operations numbered, dialog controls in steps",
+      "help-steps" in _ticket_js
+      and _people_js.count('class="form-steps"') >= 6
+      and ".form-steps" in _index_html)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

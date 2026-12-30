@@ -830,12 +830,17 @@ function openHelp(page){
   const build=encodeURIComponent(window.PROJECT_TRACKER_BUILD||'');
   const structured=HELP_STRUCTURED[page]&&HELP_STRUCTURED[page][LANG];
   if(structured){
-    const sections=structured.map(([heading,points,gif])=>
-      `<section class="help-item"><h3>${esc(heading)}</h3>`
-      +`<ul class="help-points">${points.map(pt=>
-        `<li>${esc(pt)}</li>`).join('')}</ul>`
+    const sections=structured.map(([heading,points,gif])=>{
+      // Operation sections are procedures: numbered steps, the
+      // edit page's form. Overview / limits / troubleshooting
+      // stay bullets, one point per line.
+      const steps=/^(基本操作|応用機能|Basic Operations|Advanced)/.test(heading);
+      const tag=steps?'ol':'ul';
+      return `<section class="help-item"><h3>${esc(heading)}</h3>`
+      +`<${tag} class="help-points${steps?' help-steps':''}">${points.map(pt=>
+        `<li>${esc(pt)}</li>`).join('')}</${tag}>`
       +(gif?`<img class="help-gif" loading="lazy" src="help/${LANG}/${gif}.gif?v=${build}" alt="${esc(heading)}">`:'')
-      +'</section>').join('');
+      +'</section>';}).join('');
     openModal(`<div class="detail-head"><h2>${esc(label)} — ${t.help}</h2></div>`
       +sections
       +`<div class="tform-actions"><button type="button" onclick="closeDetail()">${t.close}</button></div>`);
