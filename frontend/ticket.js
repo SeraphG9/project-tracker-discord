@@ -1141,13 +1141,13 @@ async function saveAttachmentToDrive(aid){
   const t=T[LANG];
   try{
     const dest=await pickDriveFolder({title:t.saveToDrive,
-      okLabel:t.saveToDrive,startPath:[]});
+      startPath:[]});
     if(!dest) return;
     await apiPost('/api/tickets/'+OPEN_TICKET
       +'/comments/attachments/'+aid+'/save-to-drive',
       {parent_id:dest.id});
     FILES_DATA=null;
-    await showMessage(t.savedToDrive);
+    await showMessage(t.savedToDrive+'（'+dest.name+'）');
   }catch(e){showMessage(t.failed+': '+e.message);}
 }
 async function downloadCommentAttachment(aid){

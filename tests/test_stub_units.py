@@ -504,6 +504,21 @@ check("destination picker common",
           os.path.dirname(__file__), "..", "frontend",
           "files.js")).read()
       and "saveAttachmentToDrive" in _ticket_js)
+# Folder clicks must navigate, not cancel: the picker dialog
+# re-renders on navigation and shrinks, so a bounding-rect
+# backdrop check saw the bubbling folder click as outside and
+# closed the picker (2026-12-30 user report). Backdrop clicks
+# target the dialog element itself.
+_files_js = open(os.path.join(
+    os.path.dirname(__file__), "..", "frontend",
+    "files.js")).read()
+_picker = _files_js.split("function pickDriveFolder")[1].split(
+    "async function moveDriveFile")[0]
+check("picker folder click navigates until confirm",
+      "ev.target===d" in _picker
+      and "getBoundingClientRect" not in _picker
+      and "destConfirm" in _picker
+      and "このフォルダで決定" in _i18n_js)
 check("deploy stamps frontend version",
       "Stamp frontend version" in open(os.path.join(
           os.path.dirname(__file__), "..", ".github",

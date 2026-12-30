@@ -702,7 +702,7 @@ async function forceReleaseDriveFile(btn){
 // a dropdown of the current folder only. Resolves
 // {id, name} of the chosen folder (id '' = shared-drive root),
 // or null when cancelled.
-function pickDriveFolder({title,okLabel,excludeId='',startPath=null}){
+function pickDriveFolder({title,excludeId='',startPath=null}){
   const t=T[LANG];
   let path=(startPath||FILE_PATH).slice();
   if(excludeId&&path.some(f=>f.id===excludeId)) path=[];
@@ -734,16 +734,16 @@ function pickDriveFolder({title,okLabel,excludeId='',startPath=null}){
         ${list}
         <div class="tform-actions">
           <button type="button" class="confirm-cancel">${esc(t.cancel)}</button>
-          <button type="button" class="confirm-ok primary"${loading||error||lockedOther?' disabled':''}>${esc(okLabel)}</button>
+          <button type="button" class="confirm-ok primary"${loading||error||lockedOther?' disabled':''}>${esc(t.destConfirm)}</button>
         </div>`;
       d.querySelector('.confirm-cancel').onclick=()=>finish(null);
       d.querySelector('.confirm-ok').onclick=()=>
         finish({id:currentId(),name:currentName()});
       d.querySelectorAll('[data-crumb]').forEach(b=>{
-        b.onclick=()=>{
+        b.onclick=ev=>{ev.stopPropagation();
           path=path.slice(0,Number(b.dataset.crumb)+1); load();};});
       d.querySelectorAll('[data-folder-id]').forEach(b=>{
-        b.onclick=()=>{
+        b.onclick=ev=>{ev.stopPropagation();
           path.push({id:b.dataset.folderId,
                      name:b.dataset.folderName}); load();};});
     }
@@ -764,11 +764,15 @@ function pickDriveFolder({title,okLabel,excludeId='',startPath=null}){
       loading=false; if(!done) render();
     }
     d.oncancel=ev=>{ev.preventDefault();finish(null);};
-    d.onclick=ev=>{
-      const r=d.getBoundingClientRect();
-      if(ev.clientX<r.left||ev.clientX>r.right
-         ||ev.clientY<r.top||ev.clientY>r.bottom) finish(null);
-    };
+    // Backdrop clicks target the dialog element itself.
+    // A bounding-rect check is wrong here: navigating
+    // re-renders (loading state) and the centered dialog
+    // shrinks, so the same folder click, bubbling up after
+    // the re-render, fell outside the new rect and cancelled
+    // the picker -- the dialog closed on folder click and
+    // nothing was saved to the chosen folder
+    // (2026-12-30 user report).
+    d.onclick=ev=>{if(ev.target===d) finish(null);};
     document.documentElement.classList.add('modal-open');
     d.showModal();
     load();
@@ -778,7 +782,7 @@ async function moveDriveFile(btn){
   const t=T[LANG];
   try{
     const dest=await pickDriveFolder({title:t.moveFile,
-      okLabel:t.moveFile,excludeId:btn.dataset.id});
+      excludeId:btn.dataset.id});
     if(!dest) return;
     await driveAction('/api/files/move',
     {file_id:btn.dataset.id,parent_id:dest.id});}
