@@ -186,7 +186,10 @@ deletedNote:'Deleted on this device; not reflected to Drive',
 zipDownload:'Download as ZIP',folderNoFsa:'Download and extract the ZIP, then drop the extracted folder below once to watch it; saves then reflect to Drive (deletions are not reflected). If dropping is unavailable, drop changed files or the folder to reflect them.',
 folderDrop:'Drop changed files / the folder here, or click to choose'}}[LANG];
 const $=id=>document.getElementById(id);
-const IN_DISCORD=params.has('frame_id');
+// Same marker as the main page: frame_id, or the Activity
+// iframe host when frame_id was lost on the way.
+const IN_DISCORD=params.has('frame_id')
+  ||/\.discordsays\.com$/.test(location.hostname);
 // confirm()/alert()/prompt() are silently disabled inside the
 // Discord Activity iframe (sandboxed, no allow-modals): the
 // native confirm() returned false at once, so Cancel and
@@ -908,7 +911,12 @@ function initFolder(){
     +fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasDir=typeof window.showDirectoryPicker==='function';
+  // The save-location picker is always refused inside the
+  // Discord Activity (cross-origin sandboxed iframe), so do
+  // not offer or try it there: go straight to download +
+  // drop-once-and-watch. A plain browser keeps the picker.
+  const hasDir=!IN_DISCORD
+    &&typeof window.showDirectoryPicker==='function';
   setIntro(hasDir?T.folderIntroShort:T.folderNoFsaShort,
     (hasDir?T.folderIntro:T.folderNoFsa)+' '+T.keepOpen);
   const actions=$('actions');
@@ -922,8 +930,8 @@ function initFolder(){
         btn.disabled=false;
         if(e&&e.name==='AbortError')return;
         if(e&&e.name==='SecurityError'){
-          // Cross-origin iframe (Discord Activity): the
-          // picker is rejected by spec. Fall back to
+          // Some other cross-origin iframe in a browser:
+          // the picker is rejected by spec. Fall back to
           // drop-once-and-watch.
           btn.remove();log(T.pickerBlocked,true);
           setIntro(T.folderNoFsaShort,T.folderNoFsa+' '+T.keepOpen);
@@ -1005,7 +1013,10 @@ async function init(){
   $('meta').textContent=fmtSize(INFO.size)+' · '+T.expires+' '
     +new Date(INFO.exp*1000).toLocaleString(
       LANG==='ja'?'ja-JP':'en-GB');
-  const hasFsa=typeof window.showSaveFilePicker==='function';
+  // As in initFolder: never try the picker inside the
+  // Activity; download + drop-once-and-watch from the start.
+  const hasFsa=!IN_DISCORD
+    &&typeof window.showSaveFilePicker==='function';
   setIntro(hasFsa?T.introShort:T.noFsaShort,(hasFsa?T.intro:T.noFsa)+' '+T.keepOpen);
   const actions=$('actions');
   if(hasFsa){
@@ -1026,8 +1037,8 @@ async function init(){
         }catch(e){
           if(e&&e.name==='AbortError'){btn.disabled=false;return;}
           if(e&&e.name==='SecurityError'){
-            // Cross-origin iframe (Discord Activity): the
-            // picker is rejected by spec. Fall back to
+            // Some other cross-origin iframe in a browser:
+            // the picker is rejected by spec. Fall back to
             // drop-once-and-watch.
             btn.remove();log(T.pickerBlocked,true);
             setIntro(T.noFsaShort,T.noFsa+' '+T.keepOpen);

@@ -172,11 +172,15 @@ for _needle in ("confirmCheckinUnreflected:'未反映の変更があります",
 check("cancel notice in file list",
       "FILE_NOTICE==='cancelled'?t.cancelledEdit" in _files_js)
 
-# edit page: pickers are attempted in the Activity too; a
-# SecurityError (cross-origin iframe) falls back to
-# drop-once-and-watch via getAsFileSystemHandle.
-for _needle in ("typeof window.showSaveFilePicker==='function';",
-                "typeof window.showDirectoryPicker==='function';",
+# edit page: pickers are never offered or tried inside the
+# Discord Activity (always refused there); it goes straight
+# to download + drop-once-and-watch via
+# getAsFileSystemHandle. A plain browser keeps the picker,
+# and a SecurityError there (some other cross-origin iframe)
+# still falls back to drop-once-and-watch.
+for _needle in ("const hasFsa=!IN_DISCORD\n    &&typeof window.showSaveFilePicker==='function';",
+                "const hasDir=!IN_DISCORD\n    &&typeof window.showDirectoryPicker==='function';",
+                "||/\\.discordsays\\.com$/.test(location.hostname);",
                 "e.name==='SecurityError'",
                 "setupSingleDrop();",
                 "setupFolderDrop();",
@@ -186,10 +190,9 @@ for _needle in ("typeof window.showSaveFilePicker==='function';",
                 "dropWatch:'Watching started"):
     check("edit drop-watch wiring: " + _needle[:40],
           _needle in _edit_html)
-check("edit pickers not excluded in Activity",
-      "showSaveFilePicker==='function'\n    &&!params.has('frame_id')"
-      not in _edit_html
-      and "showDirectoryPicker==='function'\n    &&!params.has('frame_id')"
+check("edit pickers excluded in Activity",
+      "const hasFsa=typeof window.showSaveFilePicker" not in _edit_html
+      and "const hasDir=typeof window.showDirectoryPicker"
       not in _edit_html)
 
 print("FAILURES:", fails)
