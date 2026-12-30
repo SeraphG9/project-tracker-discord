@@ -123,8 +123,26 @@ function openLaunchChoice(guildId,dest){
 function activityLaunchUrl(){
   const cid=(AUTH&&AUTH.client_id)||PT_CONFIG.discordClientId||'';
   if(!cid) return '';
+  // Carry the destination, not just the circle: a shared
+  // ticket/comment/page link opened in a plain browser lands
+  // on the guidance screen, and its "open in Discord" link
+  // used to launch the Activity on the board instead of the
+  // linked ticket (2026-12-30 user report).
+  let customId='';
+  if(CIRCLE){
+    const ticketId=HASH_TICKET||OPEN_TICKET;
+    if(ticketId)
+      customId='launch-project-tracker:'+CIRCLE+':ticket:'+ticketId
+        +(HASH_COMMENT?':comment:'+HASH_COMMENT:'');
+    else if(SCOPE==='team'&&(PAGE==='waiting'||PAGE==='timeline'))
+      customId='launch-project-tracker:'+CIRCLE+':'+PAGE;
+    else if(SCOPE!=='team'||PAGE!=='board')
+      customId='launch-project-tracker:'+CIRCLE
+        +':page:'+SCOPE+'-'+PAGE;
+    else customId='launch-project-tracker:'+CIRCLE;
+  }
   return 'https://discord.com/activities/'+encodeURIComponent(cid)
-    +(CIRCLE?'?custom_id='+encodeURIComponent(CIRCLE):'');
+    +(customId?'?custom_id='+encodeURIComponent(customId):'');
 }
 function showOpenInDiscord(detail){
   const t=T[LANG], url=activityLaunchUrl();
@@ -134,6 +152,20 @@ function showOpenInDiscord(detail){
       ${url?`<a class="btn-small primary" href="${esc(url)}">${esc(t.openInDiscord)}</a>`:''}
       <button type="button" onclick="location.reload()">${esc(t.retryLoad)}</button>
     </div></div>`;
+  // Outside the Activity there is nothing to view here
+  // (viewing requires Activity authentication), so go
+  // straight to the Discord launch link, destination and
+  // all, instead of waiting for a press (2026-12-30 user
+  // instruction). Once per destination per tab: coming back
+  // shows this screen with the link instead of looping.
+  if(url&&!IN_DISCORD){
+    let again=false;
+    try{
+      again=sessionStorage.getItem('pt-discord-redirect')===url;
+      sessionStorage.setItem('pt-discord-redirect',url);
+    }catch(e){}
+    if(!again) location.replace(url);
+  }
 }
 function showCirclePicker(resolved){
   const t=T[LANG];

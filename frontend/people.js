@@ -958,7 +958,12 @@ function filterChips(){
   const hasNoProject=DATA.tickets.some(x=>!projects.some(p=>p.id===x.project_id));
   const opt=(value,label,current)=>
     `<option value="${esc(value)}"${value===current?' selected':''}>${esc(label)}</option>`;
-  const members=memberFilterOptions(), memberValue=memberFilterValue();
+  // No member filter in My Work: it is already only your own
+  // work, so choosing a member there is meaningless
+  // (2026-12-30 user instruction). Team keeps it.
+  const showMember=SCOPE!=='mine';
+  const members=showMember?memberFilterOptions():[];
+  const memberValue=showMember?memberFilterValue():'';
   const anyFilter=FILTER!=='all'||!!PROJECT_FILTER||!!SECTION_FILTER||!!memberValue;
   const dropdowns=`<div class="filter-selects">`
     +`<label>${t.project}<select aria-label="${esc(t.project)}" onchange="setProjectFilter(this.value)">`
@@ -971,10 +976,12 @@ function filterChips(){
     +(mineTask?opt('mine',t.mySection,SECTION_FILTER):'')
     +sections.map(sec=>opt(String(sec.id),sec.name,SECTION_FILTER)).join('')
     +'</select></label>'
-    +`<label>${t.member}<select aria-label="${esc(t.member)}" onchange="setMemberFilter(this.value)">`
-    +opt('',t.allMembers,memberValue)
-    +members.map(m=>opt(m.value,m.name,memberValue)).join('')
-    +'</select></label>'
+    +(showMember
+      ?`<label>${t.member}<select aria-label="${esc(t.member)}" onchange="setMemberFilter(this.value)">`
+        +opt('',t.allMembers,memberValue)
+        +members.map(m=>opt(m.value,m.name,memberValue)).join('')
+        +'</select></label>'
+      :'')
     +`<button type="button" class="btn-small" onclick="clearFilters()"${anyFilter?'':' disabled'}>${t.clearFilters}</button></div>`;
   const chips=`<div class="chips">${filters.map(([f,label])=>`<button class="chip ${FILTER===f?'on':''}" onclick="setFilter('${f}')">${label}</button>`).join('')}</div>`;
   // Phone width: tabs + filters filled most of the first

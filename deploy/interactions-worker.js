@@ -173,7 +173,7 @@ export default {
       return json({ type: 12 });
     }
     const launch = payload.type === 3 &&
-      /^launch-project-tracker(?::(\d+)(?::(waiting|timeline|ticket:\d+)(?::\d+)?)?)?$/
+      /^launch-project-tracker(?::(\d+)(?::(waiting|timeline|ticket:\d+(?::comment:\d+)?|page:(?:team|mine|files|admin)-(?:board|waiting|timeline|work|people|decisions))(?::\d+)?)?)?$/
         .exec(data.custom_id || "");
     if (launch) {
       // Launch button (pinned in the dashboard channel, or a DM

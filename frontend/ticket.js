@@ -996,7 +996,8 @@ async function shareTicketLink(btn,commentNum){
         const ticket=DATA&&DATA.tickets.find(x=>x.id===OPEN_TICKET);
         const result=await sdk.commands.shareLink({
           custom_id:'launch-project-tracker:'+CIRCLE
-            +':ticket:'+OPEN_TICKET,
+            +':ticket:'+OPEN_TICKET
+            +(commentNum?':comment:'+commentNum:''),
           message:(ticket?titleOf(ticket):t.ticket)
             +(commentNum?' #'+commentNum:'')});
         if(result&&(result.success||result.didSendMessage

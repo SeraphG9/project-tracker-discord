@@ -64,9 +64,18 @@ const IN_DISCORD = params.has('frame_id')
 // 担当依頼中 page / timeline.
 const _digits=v=>(/^\d+$/.test(v||'')?v:'');
 const _launchDest=(()=>{const c=params.get('custom_id')||'';
-  const m=c.match(/^launch-project-tracker:(\d+):(waiting|timeline|ticket:(\d+))(?::\d+)?$/);
-  return m?{guild:m[1],page:m[2]==='waiting'?'waiting':m[2]==='timeline'?'timeline':'board',
-            ticket:m[3]?Number(m[3]):null}:null;})();
+  // waiting / timeline / ticket:<id>[:<dm index>] are the DM
+  // reminder forms; ticket:<id>:comment:<n> and
+  // page:<scope>-<page> carry a shared link's destination
+  // through the "open in Discord" redirect, which used to
+  // drop everything but the circle (2026-12-30 user report:
+  // the Activity opened, but not on the linked ticket).
+  const m=c.match(/^launch-project-tracker:(\d+):(?:(waiting|timeline)|ticket:(\d+)(?::comment:(\d+)|:\d+)?|page:(team|mine|files|admin)-(board|waiting|timeline|work|people|decisions))$/);
+  return m?{guild:m[1],
+            scope:m[5]||'team',
+            page:m[2]||m[6]||'board',
+            ticket:m[3]?Number(m[3]):null,
+            comment:m[4]?Number(m[4]):null}:null;})();
 const _customGuild=(()=>{const c=params.get('custom_id')||'';
   if(_launchDest) return _launchDest.guild;
   const m=c.match(/^launch-project-tracker:(\d+)$/);
@@ -226,8 +235,9 @@ let [SCOPE,PAGE,HASH_TICKET,HASH_COMMENT,INITIAL_FILE_PATH]
 if(_launchDest
    &&(!_digits(params.get('guild_id'))
       ||_digits(params.get('guild_id'))===_launchDest.guild)){
-  SCOPE='team';PAGE=_launchDest.page;HASH_TICKET=_launchDest.ticket;
-  HASH_COMMENT=null;
+  SCOPE=_launchDest.scope;PAGE=_launchDest.page;
+  HASH_TICKET=_launchDest.ticket;
+  HASH_COMMENT=_launchDest.comment;
 }
 // the other circle shows no Assignment Pending (display only; data is kept).
 // Servers that show no Assignment Pending (display only; data is

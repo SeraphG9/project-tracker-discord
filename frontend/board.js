@@ -397,7 +397,10 @@ function passesProject(t){
 // entries (no ID yet) stay separate, matching isPerson.
 const passesMember=t=>!MEMBER&&!MEMBER_ID||ticketFor(t,MEMBER_ID,MEMBER);
 const visibleTickets=()=>DATA.tickets.filter(t=>{
-  if(SCOPE==='mine') return !!meId()&&ticketFor(t,meId(),meName())&&passesMember(t)&&passesFilter(t)&&passesSection(t)&&passesProject(t);
+  // My Work ignores the member filter (no such control there;
+  // a member chosen on the team side must not silently narrow
+  // your own work).
+  if(SCOPE==='mine') return !!meId()&&ticketFor(t,meId(),meName())&&passesFilter(t)&&passesSection(t)&&passesProject(t);
   return passesMember(t)&&passesFilter(t)&&passesSection(t)&&passesProject(t);
 });
 function memberFilterOptions(){

@@ -82,24 +82,29 @@ main{max-width:1180px;margin:auto;padding:8px 20px 64px}
 /* Timeline horizontal scroll: canvas wider than the viewport,
    name/dates columns sticky so they stay readable while the
    chart scrolls. Dragging an empty part pans (tlPanDown). */
-.tl-scroll{overflow-x:auto;overflow-y:hidden;cursor:grab;scrollbar-width:thin;padding-bottom:4px}
+.tl-scroll{overflow-x:auto;overflow-y:hidden;cursor:grab;scrollbar-width:thin;padding:4px 0 6px}
 .tl-scroll.tl-panning{cursor:grabbing}
 .tl-canvas{min-width:100%}
 .g-row>.g-name,.axis>.g-name{position:sticky;left:0;background:var(--paper);z-index:4}
 .g-row>.g-dates,.axis>.g-dates{position:sticky;right:0;background:var(--paper);z-index:4}
-/* The sticky cell is only as tall as its text (rows centre
-   their contents, milestone tracks are 44px), so without this
-   the shifted chart showed through above/below the heading
-   and in the column gap: the moved part had no background
-   (2026-12-28 user report). Paint the paper over the row
-   margins and the gap too; neighbouring headings paint above
-   it, the chart (bars, chips, guides) below it. */
+/* The sticky cells stretch to the full row height (padding
+   included) and paint paper over the column gap, so the
+   shifted chart does not show through beside them. The
+   paint must stay inside its own row: extending it above
+   and below covered the neighbouring rows' ticket names,
+   assignees and dates, clipping them top and bottom
+   (2026-12-30 user report). */
 .g-row>.g-name::before,.axis>.g-name::before{content:"";position:absolute;
-  inset:-16px calc(-1*var(--g-gap)) -16px 0;background:var(--paper);z-index:-1}
+  inset:0 calc(-1*var(--g-gap)) 0 0;background:var(--paper);z-index:-1}
 .g-row>.g-dates::before,.axis>.g-dates::before{content:"";position:absolute;
-  inset:-16px 0 -16px calc(-1*var(--g-gap));background:var(--paper);z-index:-1}
+  inset:0 0 0 calc(-1*var(--g-gap));background:var(--paper);z-index:-1}
 .g-row{display:grid;grid-template-columns:210px minmax(260px,1fr) 128px;gap:12px;
-  align-items:center;margin:5px 0;font-size:13px}
+  align-items:center;margin:0;padding:5px 0;min-height:32px;
+  font-size:13px;line-height:1.45}
+.g-row>.g-name,.g-row>.g-dates,.axis>.g-name,.axis>.g-dates{
+  align-self:stretch;display:flex;align-items:center;min-width:0}
+.g-name{overflow-wrap:anywhere}
+.g-name .linklike{line-height:1.45;text-align:left}
 .g-track{position:relative;height:18px;border-bottom:1px solid #ece5d8}
 .g-bar{position:absolute;height:12px;top:3px;background:var(--indigo);cursor:pointer;border:none;padding:0}
 .g-bar::before,.g-bar::after{content:"";position:absolute;top:-2px;width:2px;height:16px;background:inherit}
@@ -107,14 +112,14 @@ main{max-width:1180px;margin:auto;padding:8px 20px 64px}
 .g-bar.open{background:linear-gradient(to right,transparent,var(--indigo))}
 .g-bar.open.late{background:linear-gradient(to right,transparent,var(--accent))}
 .g-bar.open::before{display:none}
-.g-dates{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.g-dates{font-family:var(--mono);font-size:11.5px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
 .g-bar:hover{background:var(--ink)}
 .g-bar.late{background:var(--accent)}
 .g-elapsed{position:absolute;height:9px;background:rgba(0,0,0,.3)}
 .g-body{position:relative}
 .g-ms-guide{position:absolute;top:26px;bottom:0;width:0;pointer-events:none;
   border-left:1.5px dashed #8a6bb5;opacity:.65}
-.g-ms-row{margin:10px 0 6px}
+.g-ms-row{margin:0;padding:8px 0 6px}
 .g-ms-name{font-weight:700}
 .g-ms-track{height:44px;border-bottom:none;cursor:pointer}
 .g-ms-line{position:absolute;left:0;right:0;top:34px;height:2px;background:#9aa3ad}
@@ -129,8 +134,9 @@ main{max-width:1180px;margin:auto;padding:8px 20px 64px}
 .g-ms-chip:hover{background:#ddd8cc}
 .g-today{position:absolute;top:-3px;bottom:-3px;width:1.5px;background:var(--accent)}
 .axis{display:grid;grid-template-columns:210px minmax(260px,1fr) 128px;gap:12px;
-  font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:4px}
-.axis .ticks{position:relative;height:14px}
+  font-family:var(--mono);font-size:11px;color:var(--muted);
+  margin-bottom:2px;padding:4px 0;min-height:26px;align-items:center}
+.axis .ticks{position:relative;height:18px}
 .axis .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .next .row .t{font-size:16px}
 .filter-selects{display:flex;gap:28px;flex-wrap:wrap;margin:14px 0 0;

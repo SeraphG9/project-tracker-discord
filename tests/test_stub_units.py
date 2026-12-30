@@ -535,5 +535,38 @@ for _f in ("config.js", "app.js", "i18n.js", "board.js",
 check("no duplicate top-level frontend declarations %s" % _dupes,
       not _dupes)
 
+# Shared-link destination survives the browser -> Discord
+# redirect (2026-12-30: the guidance screen's launch link
+# carried only the circle, so the linked ticket never opened,
+# and the screen waited for a press instead of redirecting).
+_main_js = open(os.path.join(os.path.dirname(__file__), "..",
+                             "frontend", "main.js")).read()
+_app_js = open(os.path.join(os.path.dirname(__file__), "..",
+                            "frontend", "app.js")).read()
+check("launch url carries ticket destination",
+      "':ticket:'+ticketId" in _main_js
+      and "':comment:'+HASH_COMMENT" in _main_js
+      and "':page:'+SCOPE+'-'+PAGE" in _main_js)
+check("launch destination parses comment and page forms",
+      "ticket:(\\d+)(?::comment:(\\d+)" in _app_js
+      and "page:(team|mine|files|admin)" in _app_js)
+check("browser auto-redirects to Discord launch",
+      "location.replace(url)" in _main_js
+      and "pt-discord-redirect" in _main_js)
+
+_people_js = open(os.path.join(os.path.dirname(__file__), "..",
+                               "frontend", "people.js")).read()
+_board_js = open(os.path.join(os.path.dirname(__file__), "..",
+                              "frontend", "board.js")).read()
+_index_html = open(os.path.join(os.path.dirname(__file__), "..",
+                                "frontend", "index.html")).read()
+check("member filter team only",
+      "const showMember=SCOPE!=='mine';" in _people_js
+      and "ticketFor(t,meId(),meName())&&passesFilter" in _board_js)
+check("timeline sticky paint stays in its row",
+      "inset:-16px" not in _index_html
+      and ".g-row{display:grid" in _index_html
+      and "min-height:32px" in _index_html)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

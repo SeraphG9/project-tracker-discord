@@ -392,7 +392,10 @@ def discord_interactions(headers, body):
     # custom_id, never in a browser URL.
     launch = (payload.get("type") == 3 and re.match(
         r"^launch-project-tracker(?::(\d+)"
-        r"(?::(waiting|timeline|ticket:\d+)(?::\d+)?)?)?$",
+        r"(?::(waiting|timeline|ticket:\d+(?::comment:\d+)?"
+        r"|page:(?:team|mine|files|admin)"
+        r"-(?:board|waiting|timeline|work|people|decisions))"
+        r"(?::\d+)?)?)?$",
         data.get("custom_id") or ""))
     if launch:
         # Launch button: launch in this channel (a DM reminder
