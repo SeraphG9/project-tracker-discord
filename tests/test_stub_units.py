@@ -1130,5 +1130,98 @@ check("delta help wording",
       and "4MB以上のファイルは" not in _ticket_js
       and "For files of 4MB or more" not in _ticket_js)
 
+# Bnder comment attribution (2026-12-30 user report): Bnder's
+# comment API has no author field, so a comment posted with the
+# shared API key shows the key owner there while Project Tracker
+# shows the real poster (esora). The poster is written at the
+# head of the text sent to Bnder and stripped again here;
+# existing mismatched comments are repaired on read.
+import copy as _copy
+import members as _members
+code, res = app.ticket_create(
+    slug, {"title": "帰属対象", "project_id": "main",
+           "start_date": "2026-12-30", "end_date": "2026-12-31"})
+_btid = res["ticket"]["id"]
+_con = app.db(slug)
+_con.execute("UPDATE tickets SET bnder_task_id='task1',"
+             "bnder_project_id='default' WHERE id=?", (_btid,))
+_con.execute("INSERT OR REPLACE INTO comment_authors"
+             "(bnder_comment_id,discord_id,name) VALUES(?,?,?)",
+             ("c1", "222222222222222222", "esora"))
+_con.commit()
+_owner = "999999999999999999"
+_bnder_state = {"comments": [
+    {"id": "c1", "text": "既存のコメント", "author_id": _owner,
+     "created_at": "2026-12-30T10:00:00+09:00"},
+    {"id": "c3",
+     "text": "【誰か｜Project Trackerから投稿】\n記録の無いコメント",
+     "author_id": _owner,
+     "created_at": "2026-12-30T10:01:00+09:00"}]}
+_bnder_calls = []
+def _fake_bnder(circle, method, path, body=None):
+    _bnder_calls.append((method, path, body))
+    if path.endswith("/members"):
+        return 200, []
+    if method == "POST" and path.endswith("/comments"):
+        _bnder_state["comments"].append(
+            {"id": "c-other", "text": "他人のコメント",
+             "author_id": "333333333333333333",
+             "created_at": "2026-12-30T10:02:00+09:00"})
+        _bnder_state["comments"].append(
+            {"id": "c2", "text": body["text"],
+             "author_id": _owner,
+             "created_at": "2026-12-30T10:03:00+09:00"})
+        return 201, _copy.deepcopy(_bnder_state)
+    if method == "PATCH" and path.endswith("/comments"):
+        for _c in _bnder_state["comments"]:
+            if _c["id"] == body["comment_id"]:
+                _c["text"] = body["text"]
+        return 200, _copy.deepcopy(_bnder_state)
+    return 200, _copy.deepcopy(_bnder_state)
+_orig_bnder_request = _members._bnder_request
+_members._bnder_request = _fake_bnder
+_comments._set_setting(slug, "cfg_bnder_api_key", "stub-key")
+try:
+    code, res = _comments.ticket_comments(slug, _btid)
+    _by_id = {c["id"]: c for c in res["comments"]}
+    check("existing comment attribution repaired in Bnder",
+          _bnder_state["comments"][0]["text"]
+          == "【esora｜Project Trackerから投稿】\n既存のコメント")
+    check("repaired comment shows real author, plain text here",
+          code == 200 and _by_id["c1"]["author_name"] == "esora"
+          and _by_id["c1"]["author_id"] == "222222222222222222"
+          and _by_id["c1"]["text"] == "既存のコメント")
+    check("attribution without local record is not key owner",
+          _by_id["c3"]["author_name"] == "誰か"
+          and _by_id["c3"]["author_id"] == ""
+          and _by_id["c3"]["text"] == "記録の無いコメント")
+    code, res = _comments.ticket_comment_create(
+        slug, _btid, {"text": "新しいコメント"},
+        actor_id="222222222222222222", actor_name="esora")
+    _posted = [b for m, _p, b in _bnder_calls if m == "POST"][-1]
+    _by_id = {c["id"]: c for c in res["comments"]}
+    check("new comment carries poster to Bnder",
+          _posted["text"]
+          == "【esora｜Project Trackerから投稿】\n新しいコメント")
+    check("new comment shows real author, plain text here",
+          code == 201 and _by_id["c2"]["author_name"] == "esora"
+          and _by_id["c2"]["text"] == "新しいコメント")
+    check("concurrent comment is not claimed as actor's",
+          _con.execute("SELECT discord_id FROM comment_authors"
+                       " WHERE bnder_comment_id='c-other'")
+          .fetchone() is None
+          and _by_id["c-other"]["author_id"]
+          == "333333333333333333")
+    code, res = _comments.ticket_comment_modify(
+        slug, _btid, {"comment_id": "c2", "text": "直したコメント"},
+        actor_id="222222222222222222")
+    check("edit keeps attribution in Bnder",
+          code == 200
+          and _bnder_state["comments"][-1]["text"]
+          == "【esora｜Project Trackerから投稿】\n直したコメント")
+finally:
+    _members._bnder_request = _orig_bnder_request
+    _comments._set_setting(slug, "cfg_bnder_api_key", "")
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

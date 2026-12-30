@@ -832,6 +832,40 @@ def comment_attachment_save_to_drive(circle, tid, aid, fields,
     return 200, {"saved": True, "name": name,
                  "file_id": (obj or {}).get("id")}
 
+# Bnder comment attribution (2026-12-30 user report: esora posted
+# from Project Tracker, Project Tracker showed esora, but Bnder
+# showed the user who issued the API key). Bnder's comment API
+# (AddCommentTaskDto, checked against the official OpenAPI spec
+# 2026-12-30) takes only text: there is no author / on-behalf-of
+# field, so a comment posted with the server's shared API key is
+# always authored, on the Bnder side, by the key's owner. The
+# actual poster is therefore written at the head of the text sent
+# to Bnder, where Bnder readers and Bnder's own notifications see
+# it; this app strips that line again when displaying, because it
+# already shows the real author from comment_authors. Existing
+# mismatched comments are repaired the same way when the ticket's
+# comments are next read (see _repair_bnder_attribution).
+_ATTRIBUTION_RE = re.compile(
+    r"^【(.+?)｜Project Trackerから投稿】\r?\n")
+
+def _attribution_name(name, fallback=""):
+    clean = re.sub(r"[\r\n｜】]+", " ", str(name or "")).strip()
+    clean = re.sub(r"\s+", " ", clean)[:80].strip()
+    return clean or str(fallback or "").strip() or "メンバー"
+
+def _bnder_comment_text(name, text, fallback=""):
+    prefix = "【%s｜Project Trackerから投稿】\n" % _attribution_name(
+        name, fallback)
+    return prefix + str(text or "")[:max(0, 4000 - len(prefix))]
+
+def _split_attribution(text):
+    """(poster name or None, text without the attribution line)."""
+    text = str(text or "")
+    m = _ATTRIBUTION_RE.match(text)
+    if not m:
+        return None, text
+    return m.group(1).strip(), text[m.end():]
+
 def _comment_time(value):
     try:
         return datetime.fromisoformat(
@@ -867,16 +901,30 @@ def _comment_payload(circle, con, task, tid=None):
     for c in (task or {}).get("comments") or []:
         cid = str(c.get("id") or "")
         mine = local.get(cid)
-        raw_author = (mine or {}).get("discord_id") \
-            or str(c.get("author_id") or "")
-        author_id, author_name = canonical_person(
-            raw_author, (mine or {}).get("name"))
+        posted_by, text = _split_attribution(c.get("text") or "")
+        if mine and mine.get("discord_id"):
+            author_id, author_name = canonical_person(
+                mine.get("discord_id"), mine.get("name"))
+            author_name = names.get(author_id) or author_name \
+                or author_id
+        elif posted_by:
+            # Posted from Project Tracker but the local author
+            # record is gone (another deployment, restored DB):
+            # the attribution line is the only record of who
+            # wrote it. The Bnder author_id is the API key owner,
+            # not this person, so it must not be shown or treated
+            # as "mine" for editing.
+            author_id, author_name = "", posted_by
+        else:
+            author_id, author_name = canonical_person(
+                str(c.get("author_id") or ""), None)
+            author_name = names.get(author_id) or author_name \
+                or author_id
         out.append({
             "id": cid,
-            "text": c.get("text") or "",
+            "text": text,
             "author_id": author_id,
-            "author_name": names.get(author_id) or author_name
-                           or author_id,
+            "author_name": author_name,
             "created_at": c.get("created_at"),
         })
     atts = _attachments_by_ref(con, tid) if tid else {}
@@ -896,6 +944,57 @@ def _bnder_task(circle, row):
         f"/tasks/{row['bnder_task_id']}")
     return code, data, project_id
 
+def _repair_bnder_attribution(circle, con, row, data, project_id):
+    """Add the attribution line to comments posted from here
+    before it existed, where Bnder shows the API key owner but
+    comment_authors knows the real poster. Best effort and
+    capped per read, so opening a ticket with a long history
+    does not turn into dozens of PATCHes; the rest are repaired
+    on later reads. A comment too long to fit the line inside
+    Bnder's 4000-character limit is left alone rather than
+    truncated. Returns the (possibly refreshed) task data."""
+    local = {r["bnder_comment_id"]: r for r in
+             rows(con, "SELECT * FROM comment_authors")}
+    if not local:
+        return data
+    names = None
+    guild = CIRCLE_IDS[circle]
+    path = (f"/consumer/v1/guilds/{guild}/projects/{project_id}"
+            f"/tasks/{row['bnder_task_id']}/comments")
+    repaired = 0
+    for c in list((data or {}).get("comments") or []):
+        if repaired >= 20:
+            break
+        cid = str(c.get("id") or "")
+        rec = local.get(cid)
+        if not rec or not rec.get("discord_id"):
+            continue
+        if canonical_id(rec["discord_id"]) == canonical_id(
+                str(c.get("author_id") or "")):
+            continue  # Bnder already shows the real poster
+        posted_by, _text = _split_attribution(c.get("text") or "")
+        if posted_by:
+            continue
+        if names is None:
+            names = bnder_mod._member_name_by_id(circle)
+        author_id, author_name = canonical_person(
+            rec.get("discord_id"), rec.get("name"))
+        display = names.get(author_id) or author_name or author_id
+        original = str(c.get("text") or "")
+        new_text = _bnder_comment_text(display, original)
+        prefix_len = len(new_text.split("\n", 1)[0]) + 1
+        if not original or prefix_len + len(original) > 4000:
+            continue
+        code, updated = members_mod._bnder_request(
+            circle, "PATCH", path,
+            {"comment_id": cid, "text": new_text})
+        if code not in (200, 201, 204) \
+                or not isinstance(updated, dict):
+            break  # do not hammer Bnder on every read
+        data = updated
+        repaired += 1
+    return data
+
 def ticket_comments(circle, tid):
     con = db(circle)
     _migrate_legacy(circle, con)
@@ -910,9 +1009,11 @@ def ticket_comments(circle, tid):
         return 200, {"linked": False, "local": False,
                      "bnder_configured": True,
                      "comments": _comment_payload(circle, con, None, tid)}
-    code, data, _pid = _bnder_task(circle, row)
+    code, data, project_id = _bnder_task(circle, row)
     if code != 200 or not isinstance(data, dict):
         return 502, {"error": "bnder comments failed", "http": code}
+    data = _repair_bnder_attribution(circle, con, row, data,
+                                     project_id)
     return 200, {"linked": True, "local": False,
                  "bnder_configured": True,
                  "comments": _comment_payload(circle, con, data, tid)}
@@ -975,25 +1076,41 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
     before_ids = {str(c.get("id")) for c in (before or {}).get("comments") or []} \
         if code == 200 and isinstance(before, dict) else set()
     guild = CIRCLE_IDS[circle]
+    body_text = text or " / ".join(
+        [n for n, _d in files]
+        + [n for n, _s, _st, _u in uploads])
+    if not actor_name and actor_id:
+        actor_name = bnder_mod._member_name_by_id(circle).get(
+            canonical_id(actor_id)) or ""
+    sent_text = _bnder_comment_text(actor_name, body_text,
+                                    actor_id or "")
     code, data = members_mod._bnder_request(
         circle, "POST",
         f"/consumer/v1/guilds/{guild}/projects/{project_id}"
         f"/tasks/{row['bnder_task_id']}/comments",
-        {"text": (text or " / ".join(
-            [n for n, _d in files]
-            + [n for n, _s, _st, _u in uploads]))[:4000]})
+        {"text": sent_text})
     if code not in (200, 201) or not isinstance(data, dict):
         return 502, {"error": "bnder comment failed", "http": code,
                      "detail": data}
+    # Record exactly the comment just posted as this actor's.
+    # Recording every comment missing from the "before" snapshot
+    # would also claim comments other people posted in between
+    # (and, when that snapshot fetch failed, the whole history).
+    fresh = [c for c in data.get("comments") or []
+             if str(c.get("id") or "")
+             and str(c.get("id")) not in before_ids]
+    exact = [c for c in fresh
+             if str(c.get("text") or "") == sent_text]
+    pool = exact or fresh
     new_cid = ""
-    for c in data.get("comments") or []:
-        cid = str(c.get("id") or "")
-        if cid and cid not in before_ids:
-            new_cid = cid
-            con.execute(
-                "INSERT OR REPLACE INTO comment_authors"
-                "(bnder_comment_id,discord_id,name) VALUES(?,?,?)",
-                (cid, str(actor_id or ""), actor_name or ""))
+    if pool:
+        chosen = max(pool, key=lambda c: _comment_time(
+            c.get("created_at")))
+        new_cid = str(chosen.get("id") or "")
+        con.execute(
+            "INSERT OR REPLACE INTO comment_authors"
+            "(bnder_comment_id,discord_id,name) VALUES(?,?,?)",
+            (new_cid, str(actor_id or ""), actor_name or ""))
     con.commit()
     if files and new_cid:
         _store_attachments(circle, con, tid, new_cid, files)
@@ -1072,9 +1189,15 @@ def ticket_comment_modify(circle, tid, fields, actor_id=None,
         code, data = members_mod._bnder_request(circle, "DELETE", path,
                                     {"comment_id": cid})
     else:
+        # Editing must not drop the attribution line: Bnder
+        # would go back to showing only the API key owner.
+        names = bnder_mod._member_name_by_id(circle)
+        display = names.get(author) or (rec["name"] if rec else "") \
+            or author
         code, data = members_mod._bnder_request(circle, "PATCH", path,
                                     {"comment_id": cid,
-                                     "text": text[:4000]})
+                                     "text": _bnder_comment_text(
+                                         display, text)})
     if code not in (200, 201, 204) or not isinstance(data, dict):
         return 502, {"error": "bnder comment update failed",
                      "http": code, "detail": data}
@@ -1100,4 +1223,4 @@ def ticket_comment_modify(circle, tid, fields, actor_id=None,
 # anyone on the internet trash production files. Delete is trash
 # (Google Drive behaviour), never permanent deletion.
 
-__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_author', '_attachment_row', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_comment_payload', '_comment_time', '_delete_attachments', '_local_comment_payload', '_migrate_legacy', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'comment_attachment_modify', 'comment_attachment_save_to_drive', 'comment_attachment_upload_chunk', 'comment_attachment_upload_finish', 'comment_attachment_upload_start', 'ATTACH_CHUNK_BYTES', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']
+__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_author', '_attachment_row', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_bnder_comment_text', '_comment_payload', '_comment_time', '_repair_bnder_attribution', '_split_attribution', '_delete_attachments', '_local_comment_payload', '_migrate_legacy', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'comment_attachment_modify', 'comment_attachment_save_to_drive', 'comment_attachment_upload_chunk', 'comment_attachment_upload_finish', 'comment_attachment_upload_start', 'ATTACH_CHUNK_BYTES', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']
