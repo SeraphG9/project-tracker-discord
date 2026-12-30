@@ -211,8 +211,8 @@ for _needle in ("const hasFsa=!IN_DISCORD\n    &&typeof window.showSaveFilePicke
                 "setupFolderDrop();",
                 "getAsFileSystemHandle",
                 "watchDroppedFolder(dirHandle)",
-                "dropWatch:'監視を始めました",
-                "dropWatch:'Watching started"):
+                "dropWatch:'選択したファイルの監視を始めました",
+                "dropWatch:'Watching of the selected file"):
     check("edit drop-watch wiring: " + _needle[:40],
           _needle in _edit_html)
 # edit page download: in-window navigation to the signed
@@ -223,6 +223,18 @@ check("edit download via sdk, no in-window navigation",
       "location.href=data.url;" not in _edit_html
       and "sdk.commands.openExternalLink({url})" in _edit_html
       and "ダウンロードフォルダ" in _edit_html)
+# edit page steps are the UI in order (download, select the
+# downloaded file to watch it, edit, check in); the drop box
+# must not say "edited file" -- selection starts watching.
+check("edit steps order and wording",
+      _edit_html.index('id="step1Text"')
+      < _edit_html.index('id="drop"')
+      < _edit_html.index('id="step3Text"')
+      < _edit_html.index('id="endActions"')
+      and "stepSelect:'「ファイルをここへドロップ、またはクリックして選択」で、1のファイルを選択します。'" in _edit_html
+      and "stepEdit:'2で選択したファイルを端末で開いて、編集を行います。'" in _edit_html
+      and "編集したファイルをここへ" not in _edit_html
+      and "Drop the edited file" not in _edit_html)
 check("edit pickers excluded in Activity",
       "const hasFsa=typeof window.showSaveFilePicker" not in _edit_html
       and "const hasDir=typeof window.showDirectoryPicker"
