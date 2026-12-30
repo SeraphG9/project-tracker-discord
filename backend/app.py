@@ -12,7 +12,6 @@ from core import *
 import members as members_mod, discussions as discussions_mod, reminders as reminders_mod, dashboard as dashboard_mod, bnder as bnder_mod, tickets as tickets_mod
 import comments as comments_mod, drive as drive_mod, drive_edit as drive_edit_mod, auth as auth_mod, setup as setup_mod
 import debuglog as debuglog_mod
-import kb as kb_mod
 from members import *
 from discussions import *
 from reminders import *
@@ -25,7 +24,6 @@ from drive_edit import *
 from auth import *
 from setup import *
 from debuglog import *
-from kb import *
 import threading
 _REQUEST = threading.local()
 
@@ -136,21 +134,6 @@ def _route_debug(method, path, query, headers, body, cors, auth, circle_of):
             return 403, cors, {"error": "admin_only"}
         code, obj = debuglog_mod.debug_reports(
             c, (query.get("limit") or ["50"])[0])
-        return code, cors, obj
-
-def _route_kb(method, path, query, headers, body, cors, auth, circle_of):
-    # Knowledge base inside the app (2026-12-30): member-only
-    # sanitized fragment of the admin-configured KB origin.
-    if path.endswith("/kb") and method == "GET":
-        c = circle_of()
-        if not c:
-            return 403, cors, {"error": "circle not accessible"}
-        payload_auth = auth_mod.auth_payload(auth, c)
-        if not (payload_auth.get("authenticated")
-                and payload_auth.get("is_member_of_circle")):
-            return 401, cors, {"error": "login_required"}
-        code, obj = kb_mod.kb_page(
-            c, (query.get("path") or [""])[0])
         return code, cors, obj
 
 def _route_dashboard(method, path, query, headers, body, cors, auth, circle_of):
@@ -879,7 +862,6 @@ ROUTES = [
     ('/auth/*, /circles', _route_auth),
     ('/launch-destination/*', _route_launch),
     ('/debug/*', _route_debug),
-    ('/kb', _route_kb),
     ('/dashboard, /bnder/sync, /refresh', _route_dashboard),
     ('/waiting/*, /settings/*, /sections*, /members/*, /projects*, /milestones*', _route_work),
     ('/settings/drive, /logo, /settings/logo, /files*', _route_files),
@@ -953,7 +935,7 @@ class H(BaseHTTPRequestHandler):
             path = "/api/project-tracker" + path[len("/api"):]
         if method == "GET" and not ("/auth/" in path
                 or "/comments/attachments/" in path or path.endswith(
-                ("/circles", "/dashboard", "/bnder/sync", "/refresh", "/project-tracker", "/comments", "/files", "/files/open", "/logo", "/debug/reports", "/kb"))):
+                ("/circles", "/dashboard", "/bnder/sync", "/refresh", "/project-tracker", "/comments", "/files", "/files/open", "/logo", "/debug/reports"))):
             return self._static(u.path)
         code, hdrs, obj = handle(method, path, q, headers, body)
         if obj is not None and not isinstance(

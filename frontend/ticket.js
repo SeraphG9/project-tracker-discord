@@ -685,7 +685,6 @@ const HELP_STRUCTURED={
       "「Bnder設定」で、このサーバーのBnder APIキーを設定できます。",
       "「DMリマインド」で、Activityを直接起動するボタン付きDMの有効・無効を切り替えられます。",
       "「デバッグ」で、画面の状態と直近のエラーを表示してコピーできます。",
-      "ナレッジベースは、上の「ナレッジベース」からこの画面の中で開けます。",
     ],"admin-server"],
     ["制限・注意事項",[
       "「メンバーとして数えるロール」が未設定では、サーバーの全員がメンバーとして数えられます。",
@@ -717,7 +716,6 @@ const HELP_STRUCTURED={
       "Bnder Settings sets this server's Bnder API key.",
       "DM Reminders turns on or off the DMs with a button that launches the Activity straight to the item.",
       "Debug shows the screen state and recent errors, ready to copy.",
-      "The knowledge base opens inside this screen from Knowledge Base above.",
     ],"admin-server"],
     ["Limits and Cautions",[
       "Where Role Counted as Members is not set, everyone in the server counts as a member.",

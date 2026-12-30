@@ -118,24 +118,6 @@ check("debug report stored and redacted",
       and "[redacted]" in json.dumps(_rep))
 code, _r = debuglog.debug_report(slug, "555", {"entries": []})
 check("debug report empty refused", code == 400)
-# Knowledge base sanitizer: scripts/forms dropped, same-origin
-# links stay in-app, external links marked, handlers stripped.
-import kb as _kb
-_san = _kb._Sanitizer(
-    "https://kb.example.com/team/",
-    ("https", "kb.example.com", None), lambda u: "")
-_san.feed(
-    "<title>T</title><p onclick='x()'>hi"
-    "<script>alert(1)</script>"
-    "<a href='/team/page'>in</a>"
-    "<a href='https://other.example.com/'>out</a>"
-    "<form><input></form></p>")
-_html_out = "".join(_san.out)
-check("kb sanitizer",
-      "alert" not in _html_out and "onclick" not in _html_out
-      and 'data-kb-path="/team/page"' in _html_out
-      and 'data-kb-external="1"' in _html_out
-      and _san.title == "T")
 # DM due items empty for fresh circle
 items = reminders._dm_due_items(slug, 0)
 check("dm due empty", isinstance(items, (list, dict)))

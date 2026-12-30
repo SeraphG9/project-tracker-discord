@@ -401,64 +401,11 @@ document.addEventListener('click',event=>{
   event.preventDefault();
   openExternal(url.href);
 });
-// Knowledge base inside the app (2026-12-30 user
-// instruction): the backend fetches the admin-configured KB
-// origin and returns a sanitized fragment, rendered here.
-// Same-origin links stay in this view; external links open
-// in the browser; the external-open button is the fallback
-// for login-required or script-heavy pages.
-let KB_STATE={path:'',title:'',html:'',error:'',loading:false,
-              loaded:false};
-function pageKb(){
-  const t=T[LANG];
-  if(!KB_STATE.loaded&&!KB_STATE.loading) loadKb('');
-  const url=(DATA.files&&DATA.files.knowledge_base_url)||'';
-  return `<section class="card"><h2>${esc(KB_STATE.title||t.knowledgeBase)}</h2>
-    <p class="muted">${esc(t.kbNote)}</p>
-    <div class="tform-actions" style="justify-content:flex-start">
-      <button type="button" class="btn-small" onclick="loadKb('')">${esc(t.kbBack)}</button>
-      ${url?`<button type="button" class="btn-small" onclick="openExternal('${esc(url)}')">${esc(t.kbExternal)}</button>`:''}
-    </div>
-    ${KB_STATE.loading?`<p class="muted">${esc(t.loading)}</p>`
-      :KB_STATE.error?`<p class="muted">${esc(t.failed)}: ${esc(KB_STATE.error)}</p>`
-      :`<div class="kb-body" onclick="kbClick(event)">${KB_STATE.html}</div>`}
-    </section>`;
-}
-async function loadKb(path){
-  KB_STATE.loading=true;KB_STATE.error='';
-  if(SCOPE==='kb'&&DATA) render();
-  try{
-    const res=await fetch(API_BASE+'/kb?circle='
-      +encodeURIComponent(CIRCLE)
-      +(path?'&path='+encodeURIComponent(path):''),
-      {credentials:'include'});
-    const data=await res.json().catch(()=>({}));
-    if(!res.ok) throw new Error(
-      (data.detail||data.error||res.status));
-    KB_STATE={path:data.path||'',title:data.title||'',
-      html:data.html||'',error:'',loading:false,loaded:true};
-  }catch(e){
-    KB_STATE.loading=false;KB_STATE.loaded=true;
-    KB_STATE.error=e.message||String(e);
-  }
-  if(SCOPE==='kb'&&DATA) render();
-}
-function kbClick(event){
-  const a=event.target.closest&&event.target.closest('a');
-  if(!a) return;
-  if(a.dataset.kbPath!=null){
-    event.preventDefault();
-    loadKb(a.dataset.kbPath);
-    window.scrollTo(0,0);
-  }else if(a.dataset.kbExternal){
-    event.preventDefault();
-    openExternal(a.href);
-  }else if((a.getAttribute('href')||'').startsWith('#')){
-    // In-page anchor: let the browser handle it.
-  }else{
-    event.preventDefault();
-    openExternal(a.href);
-  }
+function openKnowledgeBase(event,link){
+  if(!IN_DISCORD) return true;
+  event.preventDefault();
+  openExternal(link.href);
+  return false;
 }
 function loginBanner(){
   if(AUTH&&AUTH.authenticated) return '';

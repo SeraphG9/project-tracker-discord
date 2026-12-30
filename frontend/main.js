@@ -14,12 +14,12 @@ function render(){
   }
   renderAuth();
   if(NO_WAITING&&PAGE==='waiting') PAGE='board';
-  const pages=(SCOPE==='files'||SCOPE==='admin'||SCOPE==='kb'?[]:SCOPE==='team'
+  const pages=(SCOPE==='files'||SCOPE==='admin'?[]:SCOPE==='team'
     ? [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work],['people',t.people],['decisions',t.decisions]]
     : [['board',t.board],['waiting',t.waiting],['timeline',t.timeline],['work',t.work]])
     .filter(([id])=>!(NO_WAITING&&id==='waiting'));
   let body;
-  try{body=SCOPE==='files'?pageFiles():SCOPE==='admin'?pageAdmin():SCOPE==='kb'?pageKb():{board:pageBoard,waiting:pageWaiting,timeline:pageTimeline,work:pageWork,people:pagePeople,decisions:pageDecisions}[PAGE](list);}
+  try{body=SCOPE==='files'?pageFiles():SCOPE==='admin'?pageAdmin():{board:pageBoard,waiting:pageWaiting,timeline:pageTimeline,work:pageWork,people:pagePeople,decisions:pageDecisions}[PAGE](list);}
   catch(e){console.error(e);body=`<section class="card"><p class="muted">${esc(t.loadFailed)}: ${esc(e.message||e)}</p></section>`;}
   $('#detail').setAttribute('aria-label',t.ticket);
   $('#app').innerHTML=`
@@ -31,9 +31,9 @@ function render(){
       :`<span class="dis-wrap" data-tip="${esc(t.filesUnset)}"><button disabled>${t.filesScope}</button></span>`}
     ${isAdmin()?`<button class="${SCOPE==='admin'?'on':''}" onclick="goScope('admin')">${t.adminScope}</button>`:''}
     ${(DATA.files&&DATA.files.knowledge_base_url)
-      ?`<button class="${SCOPE==='kb'?'on':''}" onclick="goScope('kb')">${t.knowledgeBase}</button>`
-      :`<span class="dis-wrap" data-tip="${esc(t.kbUnset)}"><button disabled>${t.knowledgeBase}</button></span>`}
-  ${SCOPE==='files'||SCOPE==='admin'||SCOPE==='kb'?'':editBtn(`<button class="newticket" onclick="openNew()">+ ${t.newTicket}</button>`)}</nav>
+      ?`<a class="kb-link" href="${esc(DATA.files.knowledge_base_url)}" target="_blank" rel="noopener" onclick="return openKnowledgeBase(event,this)">↗ ${t.knowledgeBase}</a>`
+      :`<span class="dis-wrap" data-tip="${esc(t.kbUnset)}"><button disabled>↗ ${t.knowledgeBase}</button></span>`}
+  ${SCOPE==='files'||SCOPE==='admin'?'':editBtn(`<button class="newticket" onclick="openNew()">+ ${t.newTicket}</button>`)}</nav>
   <nav class="pagenav">${pages.map(([id,label])=>`<button class="${PAGE===id?'on':''}" onclick="goPage('${id}')">${label}</button>`).join('')}</nav>
   ${body}`;
   const tlSc=document.querySelector('.tl-scroll');

@@ -279,7 +279,7 @@ function routeFromHash(){
   const parts=p.split('/');
   const [a,b]=parts;
   let scope='team',page='board';
-  if(a==='files'||a==='admin'||a==='kb'){scope=a;page='board';}
+  if(a==='files'||a==='admin'){scope=a;page='board';}
   else if(a==='team'&&TEAM_PAGES.includes(b)){scope='team';page=b;}
   else if(a==='mine'&&MINE_PAGES.includes(b)){scope='mine';page=b;}
   else if(TEAM_PAGES.includes(a)){scope='team';page=a;}
@@ -317,7 +317,6 @@ const noWaitingFor=circle=>
 let NO_WAITING=noWaitingFor(CIRCLE);
 let OPEN_TICKET=null, OPEN_COMMENT=null;
 const hashFor=()=>{
-  if(SCOPE==='kb') return '#kb';
   if(SCOPE==='files'){
     const path=(typeof FILE_PATH!=='undefined')
       ?encodeFilePath(FILE_PATH):'';
