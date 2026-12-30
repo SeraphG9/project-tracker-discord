@@ -258,5 +258,24 @@ check("download destination stated",
       and "zipSaved" in _edit_html
       and "confirmLink" in _edit_html)
 
+# openExternalLink timeout (2026-12-30): the edit page cut
+# the wait to 15s when the SDK handshake had not answered,
+# timing out while Discord's confirmation modal was still
+# being read, and showed the raw English error. Both pages
+# now wait for the modal, show the link fallback after 10s
+# while the attempt continues, and never display the raw
+# SDK error.
+check("external link waits for modal, early fallback",
+      "ready?120000:15000" not in _edit_html
+      and _edit_html.count("120000") >= 1
+      and "showLinkFallback(url,T.externalWaiting),10000" in _edit_html
+      and "externalOpenWaiting),10000" in _people_js
+      and "hideLinkFallback()" in _edit_html
+      and "hideExternalLinkFallback()" in _people_js)
+check("raw sdk error not shown",
+      "showLinkFallback(url,\n      String" not in _edit_html
+      and "showExternalLinkFallback(url,\n      String" not in _people_js
+      and "$('confirmDetail').textContent='';" in _edit_html)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

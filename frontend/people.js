@@ -257,10 +257,11 @@ function ensureDiscordSdk(timeoutMs){
 // SDK lazily on the first external-link click (minutes after
 // launch) is the path that timed out.
 if(IN_DISCORD) ensureDiscordSdk().catch(()=>{});
-function showExternalLinkFallback(url,detail){
+function showExternalLinkFallback(url,message){
   const d=$('#confirmDlg'), t=T[LANG];
-  d.innerHTML=`<p class="confirm-msg">${esc(t.externalOpenFailed)}</p>
-    ${detail?`<p class="muted">${esc(detail)}</p>`:''}
+  // Never show the raw SDK error ("openExternalLink
+  // timeout" and friends); it only goes to the console.
+  d.innerHTML=`<p class="confirm-msg">${esc(message||t.externalOpenFailed)}</p>
     <p><a class="confirm-link" target="_blank" rel="noopener">${esc(t.openInBrowser||t.copyLink)}</a></p>
     <label>${esc(t.copyLink)}<input class="confirm-field" readonly></label>
     <div class="tform-actions">
@@ -287,6 +288,15 @@ function showExternalLinkFallback(url,detail){
   if(!d.open)d.showModal();
   input.focus({preventScroll:true});input.select();
 }
+function hideExternalLinkFallback(){
+  const d=$('#confirmDlg');
+  const input=d.querySelector('input.confirm-field');
+  if(d.open&&input&&input.value){
+    d.close();
+    if(!$('#detail').open)
+      document.documentElement.classList.remove('modal-open');
+  }
+}
 // Returns true when the link was handed to the device browser.
 // Inside Discord, any SDK failure falls back to showing the
 // link for manual copying instead of a raw English error, so
@@ -302,6 +312,7 @@ async function openExternal(url){
     document.body.appendChild(a);a.click();a.remove();
     return true;
   }
+  let fallbackTimer=null;
   try{
     // The handshake starts at load, so by click time a
     // not-ready SDK is not going to answer: fail fast to the
@@ -311,23 +322,32 @@ async function openExternal(url){
         ||Date.now()-DISCORD_SDK_STARTED_AT>10000?1000:6000);
     if(!sdk||!sdk.commands||!sdk.commands.openExternalLink)
       throw new Error('openExternalLink unavailable');
+    // The person may be reading Discord's confirmation
+    // modal, so wait for it; but if nothing answers within
+    // 10s, show the link fallback while the attempt
+    // continues, so nobody waits on a dead button (PC and
+    // mobile alike). Success closes the fallback again.
+    fallbackTimer=setTimeout(()=>showExternalLinkFallback(
+      url,T[LANG].externalOpenWaiting),10000);
     const result=await Promise.race([
       sdk.commands.openExternalLink({url}),
       new Promise((_,rej)=>setTimeout(
         ()=>rej(new Error('openExternalLink timeout')),120000))]);
+    clearTimeout(fallbackTimer);
     if(result&&result.opened===false)
       throw new Error('openExternalLink declined');
+    hideExternalLinkFallback();
     return true;
   }catch(e){
+    clearTimeout(fallbackTimer);
     console.error('openExternal failed',e);
     // Last resort before the manual link: a plain popup works
     // in some Discord clients even when the SDK path does not.
     try{
       const w=window.open(url,'_blank','noopener');
-      if(w) return true;
+      if(w){hideExternalLinkFallback();return true;}
     }catch(_){}
-    showExternalLinkFallback(url,
-      String((e&&(e.message||e.code))||e||'').slice(0,200));
+    showExternalLinkFallback(url);
     return false;
   }
 }
