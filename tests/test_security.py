@@ -165,13 +165,28 @@ check("drive verify required",
       code == 409 and obj.get("verify_name", "")
       .startswith("project-tracker-verify-"))
 check("drive not saved yet", drive_mod.drive_root_id(slug) == "")
-drive_mod._drive_root_has_name = lambda root, name: True
+def _boom(*args, **kwargs):
+    raise RuntimeError("boom")
+_real_request = drive_mod._drive_request
+drive_mod._drive_request = _boom
+try:
+    drive_mod._drive_delete_files(["verify-file-1"])
+    _delete_tolerated = True
+except Exception:
+    _delete_tolerated = False
+drive_mod._drive_request = _real_request
+check("verify file delete failure tolerated", _delete_tolerated)
+drive_mod._drive_root_name_ids = lambda root, name: ["verify-file-1"]
+_deleted = []
+drive_mod._drive_delete_files = _deleted.extend
 code, obj = drive_mod.set_drive_setting(
     slug, {"root_id": "0AAhIFSleDu7wUk9PVA", "knowledge_base_url": ""},
     actor="42")
 check("drive saved after proof",
       code == 200 and drive_mod.drive_root_id(slug)
       == "0AAhIFSleDu7wUk9PVA")
+check("verify file deleted after proof",
+      _deleted == ["verify-file-1"])
 code, obj = drive_mod.set_drive_setting(
     slug, {"root_id": "0AAhIFSleDu7wUk9PVA",
            "knowledge_base_url": "https://example.com/kb/"}, actor="42")

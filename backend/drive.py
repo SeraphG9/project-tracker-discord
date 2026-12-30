@@ -73,8 +73,8 @@ def drive_setting_payload(circle):
             "service_account_configured": sa is not None,
             "service_account_email": (sa or {}).get("client_email") or ""}
 
-def _drive_root_has_name(root, name):
-    """True when a file/folder called `name` sits directly in
+def _drive_root_name_ids(root, name):
+    """IDs of files/folders called `name` sitting directly in
     the drive root, as seen by the service account."""
     code, data = _drive_request(
         "GET", "/drive/v3/files",
@@ -82,11 +82,29 @@ def _drive_root_has_name(root, name):
          "supportsAllDrives": "true",
          "includeItemsFromAllDrives": "true",
          "corpora": "allDrives", "pageSize": "1000",
-         "fields": "files(name)"})
+         "fields": "files(id,name)"})
     if code != 200 or not isinstance(data, dict):
-        return False
-    return any(f.get("name") == name
-               for f in data.get("files") or [])
+        return []
+    return [f["id"] for f in data.get("files") or []
+            if f.get("name") == name and f.get("id")]
+
+def _drive_delete_files(file_ids):
+    """Best-effort removal of the ownership-verification file
+    once proof succeeded, so it does not linger in the drive
+    root. Permanent delete first, trash as fallback; any
+    failure is ignored and never blocks the setting itself."""
+    for file_id in file_ids:
+        try:
+            code, _ = _drive_request(
+                "DELETE", f"/drive/v3/files/{file_id}",
+                {"supportsAllDrives": "true"})
+            if code not in (200, 204):
+                _drive_request(
+                    "PATCH", f"/drive/v3/files/{file_id}",
+                    {"supportsAllDrives": "true"},
+                    {"trashed": True})
+        except Exception:
+            pass
 
 def set_drive_setting(circle, fields, actor=None):
     """Set / clear this server's shared drive and knowledge-base
@@ -132,9 +150,11 @@ def set_drive_setting(circle, fields, actor=None):
                 "detail": "確認のため、この共有ドライブの直下に"
                           f"「{pending_name}」という名前のファイル"
                           "（空で構いません）を作成してから、"
-                          "もう一度保存してください。作成後は"
-                          "削除して構いません。"}
-        if not _drive_root_has_name(root, pending_name):
+                          "もう一度保存してください。確認が"
+                          "終わったら、このファイルは自動で"
+                          "削除されます。"}
+        verify_ids = _drive_root_name_ids(root, pending_name)
+        if not verify_ids:
             return 409, {
                 "error": "drive_verification_required",
                 "verify_name": pending_name,
@@ -147,6 +167,7 @@ def set_drive_setting(circle, fields, actor=None):
         for key in ("drive_verify_root", "drive_verify_name",
                     "drive_verify_exp"):
             _set_setting(circle, key, "", actor)
+        _drive_delete_files(verify_ids)
     _set_setting(circle, "drive_root_id", root, actor)
     _set_setting(circle, "knowledge_base_url", url, actor)
     return 200, {"ok": True,
