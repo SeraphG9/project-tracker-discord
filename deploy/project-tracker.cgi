@@ -46,7 +46,13 @@ def wsgi(environ, start_response):
             environ["HTTP_X_LAUNCH_RECORD_SECRET"]
     code, hdrs, obj = A.handle(method, path, q, headers, body)
     # obj is a dict (JSON) except file-open, which returns raw bytes
-    # with its own Content-Type / Content-Disposition headers.
+    # with its own Content-Type / Content-Disposition headers, and
+    # large attachment downloads, which return a chunk iterator
+    # with Content-Length already set (never held whole in memory).
+    if obj is not None and not isinstance(obj, (bytes, dict, list, str)):
+        reasons = {200: "OK", 404: "Not Found"}
+        start_response(f"{code} {reasons.get(code, 'OK')}", list(hdrs))
+        return obj
     data = obj if isinstance(obj, bytes) else \
         b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode()
     # A 1000-ticket dashboard is a few hundred KB of JSON; gzip
@@ -64,7 +70,8 @@ def wsgi(environ, start_response):
     if obj is not None and not any(
             k.lower() == "content-type" for k, _v in hdrs):
         out.append(("Content-Type", "application/json; charset=utf-8"))
-    out.append(("Content-Length", str(len(data))))
+    if not any(k.lower() == "content-length" for k, _v in out):
+        out.append(("Content-Length", str(len(data))))
     start_response(f"{code} {reasons.get(code, 'OK')}", out)
     return [data]
 

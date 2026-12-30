@@ -655,6 +655,45 @@ def _route_discussions(method, path, query, headers, body, cors, auth, circle_of
         return code, cors, obj
 
 def _route_tickets(method, path, query, headers, body, cors, auth, circle_of):
+    # Chunked comment-attachment uploads (Nitro-size files):
+    # start/finish are JSON, chunk is raw bytes.
+    um = re.search(r"/tickets/(\d+)/comments/attachments/"
+                   r"(upload|upload-chunk|upload-finish)$", path)
+    if um and method == "POST":
+        c = circle_of()
+        if not c:
+            return 403, cors, {"error": "circle not accessible"}
+        payload_auth = auth_mod.auth_payload(auth, c)
+        if not (payload_auth.get("authenticated")
+                and payload_auth.get("is_member_of_circle")):
+            return 401, cors, {"error": "login_required",
+                               "detail": "DiscordのActivityから開いてください。"}
+        tid = int(um.group(1))
+        actor = canonical_id((auth or {}).get("uid") or "") or None
+        if um.group(2) == "upload-chunk":
+            try:
+                offset = int((query.get("offset") or ["-1"])[0])
+            except ValueError:
+                offset = -1
+            code, obj = comments_mod.\
+                comment_attachment_upload_chunk(
+                    c, tid, (query.get("upload_id") or [""])[0],
+                    offset, body, actor)
+            return code, cors, obj
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            payload = {}
+        if um.group(2) == "upload":
+            code, obj = comments_mod.\
+                comment_attachment_upload_start(c, tid, payload,
+                                                actor)
+        else:
+            code, obj = comments_mod.\
+                comment_attachment_upload_finish(
+                    c, tid, str(payload.get("upload_id") or ""),
+                    actor)
+        return code, cors, obj
     am = re.search(r"/tickets/(\d+)/comments/attachments/(\d+)"
                    r"(/link|/replace|/delete|/save-to-drive)?$", path)
     if am and ((method == "GET" and not am.group(3))
@@ -864,6 +903,16 @@ class H(BaseHTTPRequestHandler):
                 ("/circles", "/dashboard", "/bnder/sync", "/refresh", "/project-tracker", "/comments", "/files", "/files/open", "/logo"))):
             return self._static(u.path)
         code, hdrs, obj = handle(method, path, q, headers, body)
+        if obj is not None and not isinstance(
+                obj, (bytes, dict, list, str)):
+            # Streaming body (large attachment download): the
+            # handler set Content-Length itself.
+            self.send_response(code)
+            for k, v in hdrs: self.send_header(k, v)
+            self.end_headers()
+            for chunk in obj:
+                self.wfile.write(chunk)
+            return
         data = obj if isinstance(obj, bytes) else \
             b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
@@ -871,7 +920,8 @@ class H(BaseHTTPRequestHandler):
         if obj is not None and not any(
                 k.lower() == "content-type" for k, _v in hdrs):
             self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
+        if not any(k.lower() == "content-length" for k, _v in hdrs):
+            self.send_header("Content-Length", str(len(data)))
         self.end_headers(); self.wfile.write(data)
     def _static(self, url_path):
         path = "index.html" if url_path in ("/", "") else url_path.lstrip("/")

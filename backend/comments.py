@@ -37,10 +37,17 @@ import tickets as tickets_mod
 # Cipher: stdlib only, so HMAC-SHA256 in counter mode as the
 # keystream with encrypt-then-MAC (tag verified before any
 # decryption). Format: b"PTA1" + nonce(16) + ciphertext + tag(32).
-ATTACH_MAX_FILES = 5
-ATTACH_MAX_BYTES = 10 * 1024 * 1024
-ATTACH_MAX_TOTAL = 20 * 1024 * 1024
+# Discord Nitro limits (2026-12-30 user instruction: raise to
+# Nitro): 1GB per file (raised from 500MB in Oct 2026 per
+# Discord's File Attachments FAQ), 10 attachments per message.
+# Files arrive in 4MB chunks and are encrypted/downloaded as a
+# stream, so a 1GB attachment never sits in CGI memory.
+ATTACH_MAX_FILES = 10
+ATTACH_MAX_BYTES = 1024 * 1024 * 1024
+ATTACH_MAX_TOTAL = ATTACH_MAX_FILES * ATTACH_MAX_BYTES
+ATTACH_CHUNK_BYTES = 4 * 1024 * 1024
 _ATTACH_MAGIC = b"PTA1"
+_ATTACH_MAGIC2 = b"PTA2"
 _STORED_RE = re.compile(r"^[0-9a-f]{32}$")
 
 def _attach_keys():
@@ -121,6 +128,16 @@ def _attach_encrypt(data):
                    hashlib.sha256).digest()
     return _ATTACH_MAGIC + nonce + ct + tag
 
+def _attach_encrypt2(data):
+    keys = _attach_keys()
+    if not keys:
+        raise RuntimeError("no attachment encryption key configured")
+    key = keys[0]
+    nonce = secrets.token_bytes(16)
+    ct = _attach_crypt2(key, nonce, data)
+    return (_ATTACH_MAGIC2 + nonce + ct
+            + _attach_tag(key, _ATTACH_MAGIC2, nonce, [ct]))
+
 def _attach_decrypt(blob):
     """Plaintext, or None when the blob is not ours / tampered /
     encrypted under a key this deployment no longer has."""
@@ -134,6 +151,91 @@ def _attach_decrypt(blob):
         if hmac.compare_digest(tag, expect):
             return _attach_crypt(key, nonce, ct)
     return None
+
+def _attach_crypt2(key, nonce, data, offset=0):
+    """PTA2 keystream: SHAKE256 per 1MiB block (C-speed, random
+    access by offset). PTA1's HMAC-per-32-bytes keystream would
+    take hours on a 1GB file; the format is otherwise the same
+    (magic + nonce + ciphertext + HMAC tag, encrypt-then-MAC)."""
+    enc_key = hmac.new(key, b"enc2", hashlib.sha256).digest()
+    out = bytearray(len(data))
+    pos = 0
+    while pos < len(data):
+        block = (offset + pos) // (1024 * 1024)
+        within = (offset + pos) % (1024 * 1024)
+        take = min(len(data) - pos, 1024 * 1024 - within)
+        stream = hashlib.shake_256(
+            enc_key + nonce + block.to_bytes(8, "big")
+        ).digest(within + take)[within:]
+        seg = data[pos:pos + take]
+        out[pos:pos + take] = (
+            int.from_bytes(seg, "big")
+            ^ int.from_bytes(stream, "big")).to_bytes(take, "big")
+        pos += take
+    return bytes(out)
+
+def _attach_tag(key, magic, nonce, ct_iter):
+    mac_key = hmac.new(key, b"mac", hashlib.sha256).digest()
+    h = hmac.new(mac_key, magic + nonce, hashlib.sha256)
+    for chunk in ct_iter:
+        h.update(chunk)
+    return h.digest()
+
+def _stored_stream(circle, stored):
+    """(size, plaintext iterator) or (None, None). The MAC is
+    verified over the whole ciphertext before any plaintext is
+    yielded, so tampered files are refused, not half-served.
+    Legacy plaintext / PTA1 files are small by construction
+    (they predate the 1GB limit) and go through memory."""
+    path = _attach_path(circle, stored)
+    if not path or not os.path.isfile(path):
+        return None, None
+    with open(path, "rb") as f:
+        head = f.read(20)
+    if not head.startswith(_ATTACH_MAGIC2):
+        data = _read_stored(circle, stored)
+        if data is None:
+            return None, None
+        return len(data), iter([data])
+    nonce = head[4:20]
+    total = os.path.getsize(path)
+    if total < 52:
+        return None, None
+    size = total - 52
+    key = None
+    for cand in _attach_keys():
+        def ct_chunks():
+            with open(path, "rb") as f:
+                f.seek(20)
+                left = size
+                while left > 0:
+                    chunk = f.read(min(1024 * 1024, left))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+                    yield chunk
+        with open(path, "rb") as f:
+            f.seek(20 + size)
+            tag = f.read(32)
+        if hmac.compare_digest(
+                tag, _attach_tag(cand, _ATTACH_MAGIC2, nonce,
+                                 ct_chunks())):
+            key = cand
+            break
+    if key is None:
+        return None, None
+    def plain_chunks():
+        with open(path, "rb") as f:
+            f.seek(20)
+            offset, left = 0, size
+            while left > 0:
+                chunk = f.read(min(1024 * 1024, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+                yield _attach_crypt2(key, nonce, chunk, offset)
+                offset += len(chunk)
+    return size, plain_chunks()
 
 def _meta_encrypt(text):
     return "enc:v1:" + base64.urlsafe_b64encode(
@@ -179,7 +281,7 @@ def _write_stored(circle, data):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(_attach_encrypt(data))
+            f.write(_attach_encrypt2(data))
     except Exception:
         try:
             os.remove(tmp)
@@ -197,6 +299,15 @@ def _read_stored(circle, stored):
         with open(path, "rb") as f:
             blob = f.read()
     except OSError:
+        return None
+    if blob.startswith(_ATTACH_MAGIC2):
+        if len(blob) < 52:
+            return None
+        nonce, ct, tag = blob[4:20], blob[20:-32], blob[-32:]
+        for key in _attach_keys():
+            if hmac.compare_digest(tag, _attach_tag(
+                    key, _ATTACH_MAGIC2, nonce, [ct])):
+                return _attach_crypt2(key, nonce, ct)
         return None
     if blob.startswith(_ATTACH_MAGIC):
         return _attach_decrypt(blob)
@@ -224,7 +335,7 @@ def _migrate_legacy(circle, con):
             if path and os.path.isfile(path):
                 with open(path, "rb") as f:
                     blob = f.read()
-                if not blob.startswith(_ATTACH_MAGIC):
+                if not blob.startswith((_ATTACH_MAGIC, _ATTACH_MAGIC2)):
                     tmp = path + "." + secrets.token_hex(4) + ".tmp"
                     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT
                                  | os.O_EXCL, 0o600)
@@ -243,6 +354,200 @@ def _migrate_legacy(circle, con):
                 con.commit()
         except Exception:
             pass
+
+# Chunked attachment uploads (2026-12-30): the browser sends
+# 4MB raw chunks; each chunk is encrypted (PTA2, offset-aware)
+# and appended to a session file, so neither side holds a 1GB
+# file in memory. Finish appends the MAC tag and moves the
+# file into the attachment store; the comment/replace call
+# then references the upload id, which is consumed on use.
+_ATTACH_UPLOAD_TTL = 24 * 3600
+_UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+def _upload_dir(circle):
+    return os.path.join(DATA, "comment-attachment-uploads",
+                        os.path.basename(str(circle)))
+
+def _upload_paths(circle, upload_id):
+    if not _UPLOAD_ID_RE.match(str(upload_id or "")):
+        return None, None
+    base = os.path.join(_upload_dir(circle), upload_id)
+    return base + ".bin", base + ".json"
+
+def _upload_meta(circle, upload_id):
+    _bin, meta_path = _upload_paths(circle, upload_id)
+    if not meta_path or not os.path.isfile(meta_path):
+        return None
+    try:
+        with open(meta_path) as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if int(time.time()) - int(meta.get("created") or 0) \
+            > _ATTACH_UPLOAD_TTL:
+        _upload_drop(circle, upload_id)
+        return None
+    return meta
+
+def _upload_save_meta(circle, upload_id, meta):
+    _bin, meta_path = _upload_paths(circle, upload_id)
+    os.makedirs(os.path.dirname(meta_path), mode=0o700,
+                exist_ok=True)
+    fd = os.open(meta_path + ".tmp",
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(meta, f)
+    os.replace(meta_path + ".tmp", meta_path)
+
+def _upload_drop(circle, upload_id):
+    bin_path, meta_path = _upload_paths(circle, upload_id)
+    for path in (bin_path, meta_path):
+        if path:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+def _upload_sweep(circle):
+    directory = _upload_dir(circle)
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    for name in names:
+        if name.endswith(".json"):
+            _upload_meta(circle, name[:-5])  # drops when expired
+
+def comment_attachment_upload_start(circle, tid, fields,
+                                    actor_id=None):
+    con = db(circle)
+    if con.execute("SELECT id FROM tickets WHERE id=?",
+                   (tid,)).fetchone() is None:
+        return 404, {"error": "ticket not found"}
+    try:
+        size = int(fields.get("size") or 0)
+    except (TypeError, ValueError):
+        size = 0
+    if size <= 0 or size > ATTACH_MAX_BYTES:
+        return 400, {"error": "attachment too large"}
+    keys = _attach_keys()
+    if not keys:
+        return 503, {"error": "no attachment encryption key"}
+    _upload_sweep(circle)
+    upload_id = secrets.token_hex(16)
+    bin_path, _meta = _upload_paths(circle, upload_id)
+    os.makedirs(os.path.dirname(bin_path), mode=0o700,
+                exist_ok=True)
+    nonce = secrets.token_bytes(16)
+    fd = os.open(bin_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(_ATTACH_MAGIC2 + nonce)
+    _upload_save_meta(circle, upload_id, {
+        "tid": tid, "actor": canonical_id(actor_id or ""),
+        "name": _safe_filename(fields.get("name")),
+        "size": size, "received": 0,
+        "nonce": base64.b64encode(nonce).decode(),
+        "created": int(time.time()), "done": False,
+        "stored": ""})
+    return 200, {"upload_id": upload_id,
+                 "chunk_size": ATTACH_CHUNK_BYTES}
+
+def comment_attachment_upload_chunk(circle, tid, upload_id,
+                                    offset, body, actor_id=None):
+    meta = _upload_meta(circle, upload_id)
+    if not meta or meta.get("tid") != tid or meta.get("done"):
+        return 404, {"error": "upload session not found"}
+    if meta.get("actor") != canonical_id(actor_id or ""):
+        return 403, {"error": "upload session belongs to another user"}
+    if offset != int(meta.get("received") or 0) or not body:
+        return 400, {"error": "invalid chunk offset",
+                     "received": int(meta.get("received") or 0)}
+    if offset + len(body) > int(meta["size"]):
+        return 400, {"error": "attachment too large"}
+    keys = _attach_keys()
+    if not keys:
+        return 503, {"error": "no attachment encryption key"}
+    nonce = base64.b64decode(meta["nonce"])
+    bin_path, _m = _upload_paths(circle, upload_id)
+    with open(bin_path, "ab") as f:
+        f.write(_attach_crypt2(keys[0], nonce, body, offset))
+    meta["received"] = offset + len(body)
+    _upload_save_meta(circle, upload_id, meta)
+    return 200, {"received": meta["received"],
+                 "done": meta["received"] >= int(meta["size"])}
+
+def comment_attachment_upload_finish(circle, tid, upload_id,
+                                     actor_id=None):
+    meta = _upload_meta(circle, upload_id)
+    if not meta or meta.get("tid") != tid:
+        return 404, {"error": "upload session not found"}
+    if meta.get("actor") != canonical_id(actor_id or ""):
+        return 403, {"error": "upload session belongs to another user"}
+    if meta.get("done"):
+        return 200, {"upload_id": upload_id, "done": True}
+    if int(meta.get("received") or 0) != int(meta["size"]):
+        return 400, {"error": "upload incomplete",
+                     "received": int(meta.get("received") or 0)}
+    keys = _attach_keys()
+    if not keys:
+        return 503, {"error": "no attachment encryption key"}
+    nonce = base64.b64decode(meta["nonce"])
+    bin_path, _m = _upload_paths(circle, upload_id)
+    def ct_chunks():
+        with open(bin_path, "rb") as f:
+            f.seek(20)
+            while True:
+                chunk = f.read(1024 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+    tag = _attach_tag(keys[0], _ATTACH_MAGIC2, nonce, ct_chunks())
+    with open(bin_path, "ab") as f:
+        f.write(tag)
+    directory = _attach_dir(circle)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    stored = secrets.token_hex(16)
+    os.replace(bin_path, os.path.join(directory, stored))
+    meta["done"] = True
+    meta["stored"] = stored
+    _upload_save_meta(circle, upload_id, meta)
+    return 200, {"upload_id": upload_id, "done": True}
+
+def _resolve_uploads(circle, tid, upload_ids, actor_id):
+    """Validate finished uploads; returns (list of
+    (name, size, stored, upload_id), error). Not consumed yet:
+    the caller consumes after the comment actually lands, so a
+    Bnder failure does not orphan the upload."""
+    if upload_ids is None:
+        return [], None
+    if not isinstance(upload_ids, list) \
+            or len(upload_ids) > ATTACH_MAX_FILES:
+        return None, "too many attachments"
+    out = []
+    for upload_id in upload_ids:
+        meta = _upload_meta(circle, str(upload_id or ""))
+        if not meta or meta.get("tid") != tid \
+                or not meta.get("done") or not meta.get("stored"):
+            return None, "attachment upload not found"
+        if meta.get("actor") != canonical_id(actor_id or ""):
+            return None, "attachment upload belongs to another user"
+        out.append((meta["name"], int(meta["size"]),
+                    meta["stored"], str(upload_id)))
+    return out, None
+
+def _store_uploaded(circle, con, tid, comment_ref, uploads):
+    for name, size, stored, upload_id in uploads or []:
+        con.execute(
+            "INSERT INTO comment_attachments(ticket_id,comment_ref,"
+            "filename,mime,size,stored_name,created_at)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (tid, comment_ref, _meta_encrypt(name),
+             "application/octet-stream", size, stored,
+             int(time.time())))
+        _upload_drop(circle, upload_id)
+    if uploads:
+        con.commit()
 
 def _parse_attachments(fields):
     """Validate the attachments list from the request JSON.
@@ -330,11 +635,12 @@ def comment_attachment_download(circle, tid, aid):
     r = _attachment_row(con, tid, aid)
     if r is None:
         return 404, [], {"error": "attachment not found"}
-    data = _read_stored(circle, r["stored_name"])
+    size, data = _stored_stream(circle, r["stored_name"])
     if data is None:
         return 404, [], {"error": "attachment not found"}
     name = _safe_filename(_meta_decrypt(r["filename"]))
     headers = [
+        ("Content-Length", str(size)),
         ("Content-Type", "application/octet-stream"),
         ("Content-Disposition",
          "attachment; filename*=UTF-8''" + quote(name)),
@@ -405,6 +711,33 @@ def comment_attachment_modify(circle, tid, aid, fields,
                     (aid,))
         con.commit()
     elif action == "replace":
+        if fields.get("attachment_upload"):
+            uploads, err = _resolve_uploads(
+                circle, tid, [fields.get("attachment_upload")],
+                actor)
+            if err or not uploads:
+                return 400, {"error": err or "attachment is required"}
+            name, size, stored, upload_id = uploads[0]
+            try:
+                con.execute(
+                    "UPDATE comment_attachments SET filename=?,size=?,"
+                    "stored_name=?,created_at=? WHERE id=?",
+                    (_meta_encrypt(name), size, stored,
+                     int(time.time()), aid))
+                con.commit()
+            except Exception:
+                _remove_stored(circle, stored)
+                _upload_drop(circle, upload_id)
+                raise
+            _upload_drop(circle, upload_id)
+            _remove_stored(circle, r["stored_name"])
+            return 200, {"linked": bool(row["bnder_task_id"]),
+                         "local": not row["bnder_task_id"],
+                         "bnder_configured":
+                             members_mod.bnder_configured(circle),
+                         "comments": _comment_payload(
+                             circle, con, None, tid)
+                         if not row["bnder_task_id"] else None}
         files, err = _parse_attachments(
             {"attachments": [fields.get("attachment") or {}]})
         if err or not files:
@@ -446,12 +779,49 @@ def comment_attachment_save_to_drive(circle, tid, aid, fields,
     r = _attachment_row(con, tid, aid)
     if r is None:
         return 404, {"error": "attachment not found"}
-    data = _read_stored(circle, r["stored_name"])
-    if data is None:
+    size, stream = _stored_stream(circle, r["stored_name"])
+    if stream is None:
         return 404, {"error": "attachment not found"}
     name = _safe_filename(_meta_decrypt(r["filename"]))
     mime = mimetypes.guess_type(name)[0] \
         or "application/octet-stream"
+    if size > 20 * 1024 * 1024:
+        # Resumable session + server-side chunk relay, so a
+        # Nitro-size attachment never sits in memory whole.
+        import drive_edit as drive_edit_mod
+        code, sess = drive_mod.drive_upload_session(circle, {
+            "parent_id": str(fields.get("parent_id") or ""),
+            "name": name, "mime_type": mime, "size": size},
+            uid=canonical_id(actor_id or ""))
+        if code != 200:
+            return code, sess
+        offset, obj = 0, {}
+        buf = b""
+        for chunk in stream:
+            buf += chunk
+            while len(buf) >= ATTACH_CHUNK_BYTES:
+                code, obj = drive_edit_mod.drive_upload_chunk(
+                    circle,
+                    {"upload_id": [sess["upload_id"]],
+                     "offset": [str(offset)]},
+                    buf[:ATTACH_CHUNK_BYTES],
+                    uid=canonical_id(actor_id or ""))
+                if code != 200:
+                    return code, obj
+                offset += ATTACH_CHUNK_BYTES
+                buf = buf[ATTACH_CHUNK_BYTES:]
+        if buf or offset == 0:
+            code, obj = drive_edit_mod.drive_upload_chunk(
+                circle,
+                {"upload_id": [sess["upload_id"]],
+                 "offset": [str(offset)]}, buf,
+                uid=canonical_id(actor_id or ""))
+            if code != 200:
+                return code, obj
+        file_obj = (obj or {}).get("file") or {}
+        return 200, {"saved": True, "name": name,
+                     "file_id": file_obj.get("id")}
+    data = b"".join(stream)
     code, obj = drive_mod.drive_upload(circle, {
         "parent_id": str(fields.get("parent_id") or ""),
         "name": name, "mime_type": mime,
@@ -552,7 +922,13 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
     files, err = _parse_attachments(fields)
     if err:
         return 400, {"error": err}
-    if not text and not files:
+    uploads, err = _resolve_uploads(
+        circle, tid, fields.get("attachment_uploads"), actor_id)
+    if err:
+        return 400, {"error": err}
+    if len(files) + len(uploads) > ATTACH_MAX_FILES:
+        return 400, {"error": "too many attachments"}
+    if not text and not files and not uploads:
         return 400, {"error": "text is required"}
     con = db(circle)
     row = con.execute("SELECT * FROM tickets WHERE id=?", (tid,)).fetchone()
@@ -578,6 +954,8 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
         con.commit()
         _store_attachments(circle, con, tid,
                            "local-" + str(cur.lastrowid), files)
+        _store_uploaded(circle, con, tid,
+                        "local-" + str(cur.lastrowid), uploads)
         reminders_mod.notify_new_comment(circle, tid, cur.lastrowid, actor_id,
                            actor_name, recipients)
         return 201, {"linked": False, "local": True,
@@ -601,7 +979,9 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
         circle, "POST",
         f"/consumer/v1/guilds/{guild}/projects/{project_id}"
         f"/tasks/{row['bnder_task_id']}/comments",
-        {"text": (text or " / ".join(n for n, _d in files))[:4000]})
+        {"text": (text or " / ".join(
+            [n for n, _d in files]
+            + [n for n, _s, _st, _u in uploads]))[:4000]})
     if code not in (200, 201) or not isinstance(data, dict):
         return 502, {"error": "bnder comment failed", "http": code,
                      "detail": data}
@@ -617,6 +997,8 @@ def ticket_comment_create(circle, tid, fields, actor_id=None, actor_name=None):
     con.commit()
     if files and new_cid:
         _store_attachments(circle, con, tid, new_cid, files)
+    if uploads and new_cid:
+        _store_uploaded(circle, con, tid, new_cid, uploads)
     return 201, {"linked": True, "local": False,
                  "bnder_configured": True,
                  "comments": _comment_payload(circle, con, data, tid)}
@@ -718,4 +1100,4 @@ def ticket_comment_modify(circle, tid, fields, actor_id=None,
 # anyone on the internet trash production files. Delete is trash
 # (Google Drive behaviour), never permanent deletion.
 
-__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_author', '_attachment_row', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_comment_payload', '_comment_time', '_delete_attachments', '_local_comment_payload', '_migrate_legacy', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'comment_attachment_modify', 'comment_attachment_save_to_drive', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']
+__all__ = ['ATTACH_MAX_BYTES', 'ATTACH_MAX_FILES', 'ATTACH_MAX_TOTAL', '_attachment_author', '_attachment_row', '_attachment_token_ok', '_attachments_by_ref', '_bnder_task', '_comment_payload', '_comment_time', '_delete_attachments', '_local_comment_payload', '_migrate_legacy', '_parse_attachments', '_store_attachments', 'comment_attachment_download', 'comment_attachment_link', 'comment_attachment_modify', 'comment_attachment_save_to_drive', 'comment_attachment_upload_chunk', 'comment_attachment_upload_finish', 'comment_attachment_upload_start', 'ATTACH_CHUNK_BYTES', 'ticket_comment_create', 'ticket_comment_modify', 'ticket_comments']

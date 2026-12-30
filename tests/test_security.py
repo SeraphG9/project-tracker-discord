@@ -272,12 +272,12 @@ _spath = os.path.join(app.DATA, "comment-attachments", slug,
                       _srow["stored_name"])
 _blob = open(_spath, "rb").read()
 check("attachment ciphertext at rest",
-      b"topsecret" not in _blob and _blob.startswith(b"PTA1")
+      b"topsecret" not in _blob and _blob.startswith(b"PTA2")
       and oct(os.stat(_spath).st_mode)[-3:] == "600")
 code, _hdrs, _data = comments_mod.comment_attachment_download(
     slug, _stid, _said)
 check("attachment served as download only",
-      code == 200 and _data == b"<b>topsecret</b>"
+      code == 200 and b"".join(_data) == b"<b>topsecret</b>"
       and dict(_hdrs).get("Content-Type")
       == "application/octet-stream"
       and "attachment" in dict(_hdrs).get(

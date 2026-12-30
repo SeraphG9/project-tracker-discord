@@ -364,15 +364,51 @@ check("comment attachment stored+listed", code == 201 and len(_atts) == 1
       and _atts[0]["name"] == "a.txt" and _atts[0]["size"] == 5)
 code, _hdrs, _data = _comments.comment_attachment_download(
     slug, _atid, _atts[0]["id"])
-check("comment attachment download", code == 200 and _data == b"hello")
-code, res = _comments.ticket_comment_create(
-    slug, _atid, {"text": "", "attachments": [{"name": "big.bin",
-     "data_b64": _b64.b64encode(b"x" * (10 * 1024 * 1024 + 1)).decode()}]},
-    actor_id="111", actor_name="User One")
+check("comment attachment download",
+      code == 200 and b"".join(_data) == b"hello")
+# Nitro limits (2026-12-30): 1GB per file, 10 files, chunked.
+check("attachment limits are Nitro",
+      _comments.ATTACH_MAX_BYTES == 1024 * 1024 * 1024
+      and _comments.ATTACH_MAX_FILES == 10)
+code, res = _comments.comment_attachment_upload_start(
+    slug, _atid, {"name": "big.bin",
+                  "size": 1024 * 1024 * 1024 + 1}, actor_id="111")
 check("comment attachment too large refused", code == 400)
+_payload = bytes(range(256)) * 9000  # ~2.3MB, crosses 1MiB blocks
+code, _sess = _comments.comment_attachment_upload_start(
+    slug, _atid, {"name": "chunked.bin", "size": len(_payload)},
+    actor_id="111")
+_uid = _sess["upload_id"]
+code, _r = _comments.comment_attachment_upload_chunk(
+    slug, _atid, _uid, 5, _payload[:10], actor_id="111")
+check("attachment chunk wrong offset refused", code == 400)
+_off = 0
+while _off < len(_payload):
+    _part = _payload[_off:_off + 700000]
+    code, _r = _comments.comment_attachment_upload_chunk(
+        slug, _atid, _uid, _off, _part, actor_id="111")
+    _off = _r["received"]
+code, _r = _comments.comment_attachment_upload_finish(
+    slug, _atid, _uid, actor_id="111")
+code, res = _comments.ticket_comment_create(
+    slug, _atid, {"text": "", "attachment_uploads": [_uid]},
+    actor_id="111", actor_name="User One")
+_catts = (res.get("comments") or [{}])[-1].get("attachments") or []
+code2, _h, _data = _comments.comment_attachment_download(
+    slug, _atid, _catts[0]["id"]) if _catts else (0, [], [])
+check("chunked attachment roundtrip",
+      code == 201 and code2 == 200
+      and b"".join(_data) == _payload
+      and _catts[0]["size"] == len(_payload))
+check("attachment picks accumulate in frontend",
+      "COMMENT_ATTACH_FILES.push(file)" in _ticket_js
+      and "addCommentFiles(this)" in _ticket_js
+      and "input.value=''" in _ticket_js)
 _cid = res.get("comments")
 code, res = _comments.ticket_comments(slug, _atid)
-_local_cid = res["comments"][-1]["id"]
+_local_cid = next(c["id"] for c in res["comments"]
+                  if any(a["id"] == _atts[0]["id"]
+                         for a in c.get("attachments") or []))
 code, res = _comments.ticket_comment_modify(
     slug, _atid, {"comment_id": _local_cid, "confirm": True},
     actor_id="111", delete=True)
@@ -397,12 +433,12 @@ _row = _con.execute("SELECT * FROM comment_attachments WHERE id=?",
 _stored = open(os.path.join(app.DATA, "comment-attachments", slug,
                             _row["stored_name"]), "rb").read()
 check("attachment encrypted at rest",
-      b"secret" not in _stored and _stored.startswith(b"PTA1")
+      b"secret" not in _stored and _stored.startswith(b"PTA2")
       and str(_row["filename"]).startswith("enc:v1:"))
 code, _hdrs, _data = _comments.comment_attachment_download(
     slug, _atid, _a2["id"])
 check("attachment download forced octet-stream",
-      code == 200 and _data == b"<script>secret</script>"
+      code == 200 and b"".join(_data) == b"<script>secret</script>"
       and dict(_hdrs).get("Content-Type")
       == "application/octet-stream"
       and dict(_hdrs).get("X-Content-Type-Options") == "nosniff")
@@ -427,7 +463,7 @@ code, res = _comments.comment_attachment_modify(
 code2, _h, _data = _comments.comment_attachment_download(
     slug, _atid, _a2["id"])
 check("attachment replaced in place",
-      code == 200 and code2 == 200 and _data == b"version2"
+      code == 200 and code2 == 200 and b"".join(_data) == b"version2"
       and not os.path.exists(os.path.join(
           app.DATA, "comment-attachments", slug, _old_stored)))
 _saved = {}

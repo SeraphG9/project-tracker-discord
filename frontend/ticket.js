@@ -157,13 +157,15 @@ async function openDetail(id,commentNum){
               <label class="comment-label"><span>${T[LANG].comments}</span>
               <textarea name="text" rows="3" maxlength="4000" placeholder="${T[LANG].commentPlaceholder}"${canEdit()?'':' disabled'}></textarea></label>
               <label class="comment-label"><span>${T[LANG].attachFile}</span>
-              <input type="file" name="attachments" multiple${canEdit()?'':' disabled'}>
+              <input type="file" name="attachments" multiple${canEdit()?'':' disabled'} onchange="addCommentFiles(this)">
               <span class="muted">${T[LANG].attachNote}</span></label>
+              <ul id="commentAttachList" class="comment-attachments"></ul>
               <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${T[LANG].postComment}</button>`)}</div>
               <p id="commentResult" class="muted"></p></form>
      </section>`);
   const f=$('#ticketForm');
   f.onsubmit=async ev=>{ev.preventDefault();await saveTicket(id,f);};
+  COMMENT_ATTACH_FILES=[];
   const cf=$('#commentForm');
   if(cf) cf.onsubmit=async ev=>{ev.preventDefault();await postComment(id,cf);};
   loadComments(id);
@@ -217,7 +219,7 @@ const PAGE_HELP={
    ["board-tickets","チケットの操作：カードをクリックするとポップアップで見て編集できます。「+ チケットを作成」で新しいチケットを作れます（タイトル・開始日・終了日・プロジェクトが必須、担当は未定でも可）。カードの「完了」ボタンでその場で完了にできます。","Ticket Operations: click a card to view and edit it in a popup. New Ticket creates a ticket (title, start date, end date and project required; the assignee may stay unassigned). A card's Done button completes it on the spot."],
    ["board-drag","ドラッグ：カードを別の列へドラッグするとステータスが変わります。タスクを別のタスクに重ねると子チケットになります（親子はこのアプリ上だけの設定です）。","Dragging: drag a card to another column to change its status. Drop a task onto another task to make it a child (parent/child lives only in this app)."],
    ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存」を押すと保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (also reflected in Bnder TaskManager where it is linked). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
-   ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。コメントにはファイルを添付できます（1件10MBまで、5件まで）。添付ファイルはこのアプリに保存され、Bnder TaskManagerには反映されません。自分の添付は置き換えと削除ができ、削除は管理者もできます。「Driveへ保存」を押すと、宛先フォルダを選んで共有ドライブへ保存できます。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins. Files can be attached to a comment (up to 5 files, 10MB each). Attachments are kept in this app and are not reflected in Bnder TaskManager. You can replace or delete your own attachments, and admins can delete them too. Save to Drive copies an attachment into a folder you choose in the shared drive."],
+   ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。コメントにはファイルを添付できます（1件1GBまで、10件まで）。添付ファイルはこのアプリに保存され、Bnder TaskManagerには反映されません。自分の添付は置き換えと削除ができ、削除は管理者もできます。「Driveへ保存」を押すと、宛先フォルダを選んで共有ドライブへ保存できます。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins. Files can be attached to a comment (up to 10 files, 1GB each). Attachments are kept in this app and are not reflected in Bnder TaskManager. You can replace or delete your own attachments, and admins can delete them too. Save to Drive copies an attachment into a folder you choose in the shared drive."],
   ]},
  waiting:{ja:{body:"誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。"},
   en:{body:"Things someone has been asked to take on, still awaiting their answer. This is its own item, not a board status. Until they agree, it is not their assignment or their delay. My Work shows only items addressed to you."},items:[
@@ -324,7 +326,7 @@ const HELP_STRUCTURED={
      "副担当はこのアプリ上だけの設定です。",
      "プロジェクトの追加・編集はマネージャーのみです。",
      "自分のコメントは編集でき、コメントの削除は本人と管理者ができます。",
-     "コメントにはファイルを添付できます（1件10MBまで、5件まで）。",
+     "コメントにはファイルを添付できます（1件1GBまで、10件まで）。",
      "添付ファイルはこのアプリに保存され、Bnder TaskManagerには反映されません。",
      "自分の添付は置き換えと削除ができ、削除は管理者もできます。",
      "「Driveへ保存」を押すと、宛先フォルダを選んで共有ドライブへ保存できます。",
@@ -383,7 +385,7 @@ const HELP_STRUCTURED={
      "Sub assignees live only in this app.",
      "Adding and editing projects is for managers only.",
      "You can edit your own comments; comment deletion is for the author and admins.",
-     "Files can be attached to a comment (up to 5 files, 10MB each).",
+     "Files can be attached to a comment (up to 10 files, 1GB each).",
      "Attachments are kept in this app and are not reflected in Bnder TaskManager.",
      "You can replace or delete your own attachments, and admins can delete them too.",
      "Save to Drive copies an attachment into a folder you choose in the shared drive.",
@@ -1046,24 +1048,77 @@ function fmtSize(n){
   n=Number(n||0);
   if(n<1024) return n+' B';
   if(n<1024*1024) return Math.round(n/1024)+' KB';
-  return (n/1024/1024).toFixed(1)+' MB';
+  if(n<1024*1024*1024) return (n/1024/1024).toFixed(1)+' MB';
+  return (n/1024/1024/1024).toFixed(2)+' GB';
 }
-async function fileB64(file){
-  const buf=new Uint8Array(await file.arrayBuffer());
-  let bin='';const CH=0x8000;
-  for(let i=0;i<buf.length;i+=CH)
-    bin+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));
-  return btoa(bin);
+// Comment attachments accumulate across picks (2026-12-30
+// user report: choosing a second file replaced the first,
+// because a file input holds only its latest selection).
+// The chosen files live here; the input is cleared after
+// each pick so the same file can be picked again too.
+let COMMENT_ATTACH_FILES=[];
+const ATTACH_MAX_FILES=10, ATTACH_MAX_BYTES=1024*1024*1024;
+function addCommentFiles(input){
+  const picked=[...(input.files||[])];
+  input.value='';
+  const out=$('#commentResult');
+  for(const file of picked){
+    if(COMMENT_ATTACH_FILES.length>=ATTACH_MAX_FILES
+       ||file.size>ATTACH_MAX_BYTES){
+      if(out)out.textContent=T[LANG].attachTooLarge;
+      continue;
+    }
+    COMMENT_ATTACH_FILES.push(file);
+  }
+  renderCommentAttachList();
+}
+function removeCommentFile(i){
+  COMMENT_ATTACH_FILES.splice(i,1);
+  renderCommentAttachList();
+}
+function renderCommentAttachList(){
+  const list=$('#commentAttachList');
+  if(!list) return;
+  list.innerHTML=COMMENT_ATTACH_FILES.map((f,i)=>
+    `<li>${esc(f.name)} <span class="muted">${esc(fmtSize(f.size))}</span> <button type="button" class="btn-small" onclick="removeCommentFile(${i})">${T[LANG].attachRemove}</button></li>`).join('');
+}
+// Chunked upload (4MB raw chunks): a Nitro-size (1GB) file is
+// many small requests, never one giant base64 body.
+async function uploadCommentAttachment(ticketId,file,onProgress){
+  const sess=await apiPost('/api/tickets/'+ticketId
+    +'/comments/attachments/upload',
+    {name:file.name,size:file.size});
+  const chunk=sess.chunk_size||4*1024*1024;
+  let offset=0;
+  while(offset<file.size){
+    const end=Math.min(offset+chunk,file.size);
+    const res=await fetch(API_BASE+'/api/tickets/'+ticketId
+      +'/comments/attachments/upload-chunk?circle='
+      +encodeURIComponent(CIRCLE)+'&upload_id='
+      +encodeURIComponent(sess.upload_id)+'&offset='+offset,
+      {method:'POST',credentials:'include',
+       headers:{'Content-Type':'application/octet-stream'},
+       body:file.slice(offset,end)});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.detail||data.error||res.status);
+    offset=(typeof data.received==='number')?data.received:end;
+    if(onProgress) onProgress(offset,file.size);
+  }
+  await apiPost('/api/tickets/'+ticketId
+    +'/comments/attachments/upload-finish',
+    {upload_id:sess.upload_id});
+  return sess.upload_id;
 }
 async function replaceCommentAttachment(aid,input){
   const file=input.files&&input.files[0]; input.value='';
   if(!file) return;
-  if(file.size>10*1024*1024){
+  if(file.size>ATTACH_MAX_BYTES){
     showMessage(T[LANG].attachTooLarge);return;}
   try{
+    const uploadId=await uploadCommentAttachment(OPEN_TICKET,file);
     const data=await apiPost('/api/tickets/'+OPEN_TICKET
       +'/comments/attachments/'+aid+'/replace',
-      {attachment:{name:file.name,data_b64:await fileB64(file)}});
+      {attachment_upload:uploadId});
     renderComments(data);
   }catch(e){showMessage(T[LANG].failed+': '+e.message);}
 }
@@ -1100,24 +1155,26 @@ async function downloadCommentAttachment(aid){
 async function postComment(id,f){
   const out=$('#commentResult');
   const text=f.text.value.trim();
-  const chosen=f.attachments?[...f.attachments.files]:[];
+  const chosen=COMMENT_ATTACH_FILES.slice();
   if(!text&&!chosen.length){
     if(out)out.textContent=T[LANG].requiredMissing;return;}
-  if(chosen.length>5||chosen.some(x=>x.size>10*1024*1024)){
+  if(chosen.length>ATTACH_MAX_FILES
+     ||chosen.some(x=>x.size>ATTACH_MAX_BYTES)){
     if(out)out.textContent=T[LANG].attachTooLarge;return;}
   try{
-    const attachments=[];
-    for(const file of chosen){
-      const buf=new Uint8Array(await file.arrayBuffer());
-      let bin='';const CH=0x8000;
-      for(let i=0;i<buf.length;i+=CH)
-        bin+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));
-      attachments.push({name:file.name,
-        mime:file.type||'application/octet-stream',
-        data_b64:btoa(bin)});
+    const uploads=[];
+    for(let i=0;i<chosen.length;i++){
+      const file=chosen[i];
+      uploads.push(await uploadCommentAttachment(id,file,
+        (sent,total)=>{
+          if(out)out.textContent=T[LANG].attachUploading
+            .replace('%s',(i+1)+'/'+chosen.length+' '
+              +fmtSize(sent)+' / '+fmtSize(total));
+        }));
     }
     const data=await apiPost('/api/tickets/'+id+'/comments',
-      {text,attachments});
+      {text,attachment_uploads:uploads});
+    COMMENT_ATTACH_FILES=[]; renderCommentAttachList();
     f.reset(); if(MODAL_BASELINE)MODAL_BASELINE.set(f.text,''); renderComments(data);
     const list=data.comments||[];
     if(list.length){
