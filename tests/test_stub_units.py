@@ -665,6 +665,15 @@ check("launch destination parses comment and page forms",
 check("browser auto-redirects to Discord launch",
       "location.replace(url)" in _main_js
       and "pt-discord-redirect" in _main_js)
+# Mobile browsers only hand discord.com links to the app on a
+# real tap; a script redirect lands in the web client, which
+# cannot start the Activity (2026-12-30 esora report). Mobile
+# must wait for the button tap instead of auto-redirecting.
+check("mobile browser waits for tap, no auto-redirect",
+      "mobileBrowser" in _main_js
+      and "Android|iPhone|iPad|iPod" in _main_js
+      and _main_js.index("mobileBrowser")
+          < _main_js.index("location.replace(url)"))
 
 _people_js = open(os.path.join(os.path.dirname(__file__), "..",
                                "frontend", "people.js")).read()

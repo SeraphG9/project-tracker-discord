@@ -371,9 +371,36 @@ function showOpenInDiscord(detail){
   $('#app').innerHTML=`<div class="card"><h2>${esc(t.openInDiscord)}</h2>
     <p class="muted">${esc(detail||t.openInDiscordHint)}</p>
     <div class="tform-actions">
-      ${url?`<a class="btn-small primary" href="${esc(url)}">${esc(t.openInDiscord)}</a>`:''}
+      ${url?`<a id="open-in-discord" class="btn-small primary" href="${esc(url)}">${esc(t.openInDiscord)}</a>`:''}
       <button type="button" onclick="location.reload()">${esc(t.retryLoad)}</button>
     </div></div>`;
+  // Record the signed share-link click (best effort): if the
+  // Activity is already open, Discord only focuses it, and
+  // the focused screen navigates itself from this record.
+  const recordLinkClick=()=>{
+    const lt=params.get('lt');
+    if(!lt) return Promise.resolve();
+    return fetch(API_BASE+'/launch-destination/link-click',
+      {method:'POST',keepalive:true,
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({token:lt})}).catch(()=>{});
+  };
+  // Mobile browsers (including Discord's in-app browser) only
+  // hand a discord.com link to the Discord app on a real tap:
+  // a script redirect stays in the browser, where the web
+  // client cannot start the Activity and shows "failed to
+  // start activity" (2026-12-30 esora report, after the
+  // auto-redirect below landed). So on mobile, wait for the
+  // tap on the button above instead of redirecting.
+  const mobileBrowser=/Android|iPhone|iPad|iPod/i
+      .test(navigator.userAgent)
+    ||(navigator.maxTouchPoints>1
+       &&/Macintosh/.test(navigator.userAgent));
+  if(url&&!IN_DISCORD&&mobileBrowser){
+    const link=document.getElementById('open-in-discord');
+    if(link) link.addEventListener('click',()=>{recordLinkClick();});
+    return;
+  }
   // Outside the Activity there is nothing to view here
   // (viewing requires Activity authentication), so go
   // straight to the Discord launch link, destination and
@@ -388,17 +415,11 @@ function showOpenInDiscord(detail){
     }catch(e){}
     if(!again){
       // Record the signed share-link click first (bounded
-      // wait): if the Activity is already open, Discord only
-      // focuses it, and the focused screen navigates itself
-      // from this record. Fresh launches use the custom_id
-      // in the redirect URL as before.
-      const lt=params.get('lt');
-      if(lt){
+      // wait). Fresh launches use the custom_id in the
+      // redirect URL as before.
+      if(params.get('lt')){
         Promise.race([
-          fetch(API_BASE+'/launch-destination/link-click',
-            {method:'POST',
-             headers:{'Content-Type':'application/json'},
-             body:JSON.stringify({token:lt})}).catch(()=>{}),
+          recordLinkClick(),
           new Promise(r=>setTimeout(r,1500)),
         ]).then(()=>location.replace(url));
       }else location.replace(url);
