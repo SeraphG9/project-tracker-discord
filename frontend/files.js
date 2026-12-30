@@ -776,10 +776,11 @@ function pickDriveFolder({title,okLabel,excludeId='',startPath=null}){
 }
 async function moveDriveFile(btn){
   const t=T[LANG];
-  const dest=await pickDriveFolder({title:t.moveFile,
-    okLabel:t.moveFile,excludeId:btn.dataset.id});
-  if(!dest) return;
-  try{await driveAction('/api/files/move',
+  try{
+    const dest=await pickDriveFolder({title:t.moveFile,
+      okLabel:t.moveFile,excludeId:btn.dataset.id});
+    if(!dest) return;
+    await driveAction('/api/files/move',
     {file_id:btn.dataset.id,parent_id:dest.id});}
   catch(e){await showMessage(t.failed+': '+e.message);}
 }

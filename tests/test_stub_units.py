@@ -512,5 +512,28 @@ check("save button label plain",
       "save:'保存'" in _i18n_js and "save:'Save'" in _i18n_js
       and "保存してBnderへ反映" not in _i18n_js)
 
+# The frontend scripts share one global scope (plain scripts, no
+# modules): a top-level name declared in two files is a
+# SyntaxError that kills the later file entirely, silently
+# (2026-12-30: fmtSize in ticket.js + files.js killed files.js,
+# so Save to Drive and the file tab did nothing).
+import re as _re
+_declared = {}
+_dupes = []
+for _f in ("config.js", "app.js", "i18n.js", "board.js",
+           "ticket.js", "people.js", "files.js", "main.js"):
+    _src = open(os.path.join(os.path.dirname(__file__), "..",
+                             "frontend", _f)).read()
+    for _m in _re.finditer(
+            r"^(?:async\s+)?(?:function|const|let|class)\s+"
+            r"([A-Za-z_$][\w$]*)", _src, _re.M):
+        _name = _m.group(1)
+        if _name in _declared and _declared[_name] != _f:
+            _dupes.append("%s (%s, %s)"
+                          % (_name, _declared[_name], _f))
+        _declared.setdefault(_name, _f)
+check("no duplicate top-level frontend declarations %s" % _dupes,
+      not _dupes)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

@@ -1052,13 +1052,10 @@ async function loadComments(id){
     if(box&&OPEN_TICKET===id) box.innerHTML=`<p class="muted">${T[LANG].failed}: ${esc(e.message)}</p>`;
   }
 }
-function fmtSize(n){
-  n=Number(n||0);
-  if(n<1024) return n+' B';
-  if(n<1024*1024) return Math.round(n/1024)+' KB';
-  if(n<1024*1024*1024) return (n/1024/1024).toFixed(1)+' MB';
-  return (n/1024/1024/1024).toFixed(2)+' GB';
-}
+// fmtSize lives in files.js (one global scope across the plain
+// scripts: redeclaring it here made files.js fail to parse, so
+// pickDriveFolder and the whole file tab silently did nothing
+// -- 2026-12-30 user report on Save to Drive).
 // Comment attachments accumulate across picks (2026-12-30
 // user report: choosing a second file replaced the first,
 // because a file input holds only its latest selection).
@@ -1141,10 +1138,10 @@ async function deleteCommentAttachment(aid,btn){
 }
 async function saveAttachmentToDrive(aid){
   const t=T[LANG];
-  const dest=await pickDriveFolder({title:t.saveToDrive,
-    okLabel:t.saveToDrive,startPath:[]});
-  if(!dest) return;
   try{
+    const dest=await pickDriveFolder({title:t.saveToDrive,
+      okLabel:t.saveToDrive,startPath:[]});
+    if(!dest) return;
     await apiPost('/api/tickets/'+OPEN_TICKET
       +'/comments/attachments/'+aid+'/save-to-drive',
       {parent_id:dest.id});
