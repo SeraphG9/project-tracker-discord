@@ -4,6 +4,7 @@ import bnder as bnder_mod
 import dashboard as dashboard_mod
 import discussions as discussions_mod
 import members as members_mod
+import auth as auth_mod
 
 def dm_reminders_enabled(circle):
     """Per-server switch (app_settings dm_reminders: '0' = off).
@@ -92,6 +93,67 @@ def record_pressed_destination(discord_id, guild_id, dest, now=None):
     _record_launch_destination(uid, circle, [{"dest": dest}], now,
                                source="press")
     return True
+
+_DEST_RE = re.compile(
+    r"^(waiting|timeline|board"
+    r"|ticket:\d+(?::comment:\d+)?"
+    r"|page:(?:team|mine|files|admin)"
+    r"-(?:board|waiting|timeline|work|people"
+    r"|decisions))$")
+
+def make_launch_link_token(guild_id, dest):
+    """Signed token for a shareable ticket/page link. The link
+    itself is the public page (circle + hash + this token):
+    opening it records the click server-side, then redirects
+    into the Activity, so an already-open screen can navigate
+    to the destination (a raw activities link cannot: Discord
+    only focuses the existing frame and tells nobody)."""
+    circle = resolve_circle(str(guild_id or ""))
+    if not circle or not _DEST_RE.match(dest or ""):
+        return None
+    return auth_mod.sign_payload(
+        {"guild_id": CIRCLE_IDS[circle], "dest": dest,
+         "exp": int(time.time()) + 180 * 86400},
+        typ="launch-link")
+
+def record_launch_link_click(token, now=None):
+    payload = auth_mod.verify_payload(token or "", typ="launch-link")
+    if not payload:
+        return False
+    circle = resolve_circle(str(payload.get("guild_id") or ""))
+    dest = payload.get("dest") or ""
+    if not circle or not _DEST_RE.match(dest):
+        return False
+    con = _identity_db()
+    con.execute(
+        "INSERT INTO launch_link_clicks(circle,dest,created_at) "
+        "VALUES(?,?,?) ON CONFLICT(circle) DO UPDATE SET "
+        "dest=excluded.dest,created_at=excluded.created_at",
+        (circle, dest, int(now or time.time())))
+    con.commit()
+    con.close()
+    return True
+
+def latest_launch_link_click(guild_id, now=None):
+    """Latest share-link click for a circle, only while fresh:
+    an open screen applies it solely when it regains focus
+    right after the click (the redirect focuses it), so other
+    members looking at the same circle are not hijacked."""
+    circle = resolve_circle(str(guild_id or ""))
+    if not circle:
+        return None
+    con = _identity_db()
+    row = con.execute(
+        "SELECT dest,created_at FROM launch_link_clicks "
+        "WHERE circle=?", (circle,)).fetchone()
+    con.close()
+    if row is None:
+        return None
+    created = int(row["created_at"] or 0)
+    if int(now or time.time()) - created > 120:
+        return None
+    return {"guild_id": CIRCLE_IDS[circle], "dest": row["dest"],
+            "created_at": created, "source": "link"}
 
 # A reminder button may be pressed long after the DM arrived;
 # 7 days lost late presses (2026-12-29 user report).
@@ -665,4 +727,4 @@ def waiting_remind(circle, wid, actor_id=None):
     return 200, {"ok": True, "reminded_waiting_id": wid,
                  "last_reminded_at": now}
 
-__all__ = ['LAUNCH_DESTINATION_TTL', '_dm_attempts', '_dm_button_label', '_dm_components', '_dm_due_items', '_dm_last_attempt', '_dm_message', '_dm_payloads', '_frontend_url', '_log_dm', '_record_launch_destination', '_send_dm_items', 'consume_launch_destination', 'dm_reminder_setting_payload', 'dm_reminders_enabled', 'notify_new_assignees', 'notify_new_comment', 'record_pressed_destination', 'resolve_launch_candidates', 'run_dm_reminders', 'send_dm', 'set_dm_reminder_setting', 'waiting_remind']
+__all__ = ['LAUNCH_DESTINATION_TTL', '_dm_attempts', '_dm_button_label', '_dm_components', '_dm_due_items', '_dm_last_attempt', '_dm_message', '_dm_payloads', '_frontend_url', '_log_dm', '_record_launch_destination', '_send_dm_items', 'consume_launch_destination', 'latest_launch_link_click', 'make_launch_link_token', 'dm_reminder_setting_payload', 'dm_reminders_enabled', 'notify_new_assignees', 'notify_new_comment', 'record_launch_link_click', 'record_pressed_destination', 'resolve_launch_candidates', 'run_dm_reminders', 'send_dm', 'set_dm_reminder_setting', 'waiting_remind']

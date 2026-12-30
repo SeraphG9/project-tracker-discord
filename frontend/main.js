@@ -97,7 +97,7 @@ async function consumeLaunchDestination(apply){
 // when the frame becomes visible/focused again, which is
 // exactly when a button press brings it to the front.
 const _launchBaseline=Math.floor(Date.now()/1000);
-let _launchStamp='', _launchPolling=false;
+let _launchStamp='', _launchPolling=false, _linkStamp='';
 function destHash(dest){
   const t=/^ticket:(\d+)(?::comment:(\d+))?$/.exec(dest||'');
   if(t) return 'team/board/ticket/'+t[1]
@@ -144,26 +144,53 @@ async function applyLaunchDest(guildId,dest){
   closeModal();setHash();render();window.scrollTo(0,0);
   if(scope==='files'&&DATA) loadFiles();
 }
-async function pollLaunchDestination(){
+async function pollLaunchDestination(focused){
   if(!IN_DISCORD||_launchPolling||!DATA
      ||document.visibilityState!=='visible') return;
   _launchPolling=true;
   try{
     const d=await consumeLaunchDestination(true);
-    if(!d||d.source!=='press') return;
-    if((d.created_at||0)<_launchBaseline-1) return;
-    const stamp=d.created_at+'|'+d.dest+'|'+d.guild_id;
-    if(stamp===_launchStamp) return;
-    _launchStamp=stamp;
-    await applyLaunchDest(d.guild_id,d.dest);
+    if(d&&d.source==='press'
+       &&(d.created_at||0)>=_launchBaseline-1){
+      const stamp=d.created_at+'|'+d.dest+'|'+d.guild_id;
+      if(stamp!==_launchStamp){
+        _launchStamp=stamp;
+        await applyLaunchDest(d.guild_id,d.dest);
+        return;
+      }
+    }
+    // Share-link clicks (2026-12-30 user report): a raw
+    // activities link clicked while this screen is open only
+    // focuses the frame -- no interaction is recorded and no
+    // new custom_id arrives, so the screen never moved. Share
+    // links therefore land on the public page first, which
+    // records the click and redirects into Discord; that
+    // redirect focuses this screen. Apply the click only on
+    // that focus regain, never on the interval poll, so other
+    // members viewing the same circle are not hijacked.
+    if(focused&&CIRCLE){
+      const res=await launchApi(
+        '/launch-destination/link-clicks',{guild_id:CIRCLE});
+      if(res.ok){
+        const c=(await res.json()).destination;
+        if(c&&(c.created_at||0)>=_launchBaseline-1){
+          const stamp=c.created_at+'|'+c.dest+'|'+c.guild_id;
+          if(stamp!==_linkStamp){
+            _linkStamp=stamp;
+            await applyLaunchDest(c.guild_id,c.dest);
+          }
+        }
+      }
+    }
   }catch(e){}finally{_launchPolling=false;}
 }
 if(IN_DISCORD){
-  setInterval(pollLaunchDestination,10000);
+  setInterval(()=>pollLaunchDestination(false),10000);
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible')
-      pollLaunchDestination();});
-  window.addEventListener('focus',pollLaunchDestination);
+      pollLaunchDestination(true);});
+  window.addEventListener('focus',
+    ()=>pollLaunchDestination(true));
 }
 // Old DM button, pending destination already consumed/expired
 // and Discord did not hand over the custom_id: rebuild pickable
@@ -242,7 +269,23 @@ function showOpenInDiscord(detail){
       again=sessionStorage.getItem('pt-discord-redirect')===url;
       sessionStorage.setItem('pt-discord-redirect',url);
     }catch(e){}
-    if(!again) location.replace(url);
+    if(!again){
+      // Record the signed share-link click first (bounded
+      // wait): if the Activity is already open, Discord only
+      // focuses it, and the focused screen navigates itself
+      // from this record. Fresh launches use the custom_id
+      // in the redirect URL as before.
+      const lt=params.get('lt');
+      if(lt){
+        Promise.race([
+          fetch(API_BASE+'/launch-destination/link-click',
+            {method:'POST',
+             headers:{'Content-Type':'application/json'},
+             body:JSON.stringify({token:lt})}).catch(()=>{}),
+          new Promise(r=>setTimeout(r,1500)),
+        ]).then(()=>location.replace(url));
+      }else location.replace(url);
+    }
   }
 }
 function showCirclePicker(resolved){

@@ -982,30 +982,31 @@ const pageUrl=()=>IN_DISCORD
     +'?circle='
     +encodeURIComponent(CIRCLE||'')+hashFor()
   :location.href.split('#')[0]+hashFor();
-// Inside Discord, share through the SDK's shareLink: the
-// recipient gets a link that launches the Activity on this
-// ticket (custom_id destination, like the DM reminder
-// buttons), never the browser page -- viewing there requires
-// Activity authentication anyway (2026-12-29 security review).
-// Falls back to copying the page URL when shareLink is
-// unavailable or declined.
+// Share links are the public page with a signed destination
+// token, not a raw discord.com/activities link: clicking an
+// activities link while the Activity is already open only
+// focuses the existing frame (no interaction, no new
+// custom_id), so the open screen never moved to the ticket
+// (2026-12-30 user report). The public page records the
+// signed click, redirects into Discord, and the focused
+// screen navigates itself; a fresh launch still lands on
+// the ticket through the redirect's custom_id. Falls back
+// to the plain page URL when the token cannot be issued.
 async function shareTicketLink(btn,commentNum){
-  const t=T[LANG];
-  if(IN_DISCORD&&OPEN_TICKET){
+  if(OPEN_TICKET&&CIRCLE){
     try{
-      const sdk=await ensureDiscordSdk(3000);
-      if(sdk&&sdk.commands&&sdk.commands.shareLink){
-        const ticket=DATA&&DATA.tickets.find(x=>x.id===OPEN_TICKET);
-        const result=await sdk.commands.shareLink({
-          custom_id:'launch-project-tracker:'+CIRCLE
-            +':ticket:'+OPEN_TICKET
-            +(commentNum?':comment:'+commentNum:''),
-          message:(ticket?titleOf(ticket):t.ticket)
-            +(commentNum?' #'+commentNum:'')});
-        if(result&&(result.success||result.didSendMessage
-           ||result.didCopyLink)) return;
+      const dest='ticket:'+OPEN_TICKET
+        +(commentNum?':comment:'+commentNum:'');
+      const data=await apiPost(
+        '/launch-destination/link-token',{dest});
+      if(data&&data.token){
+        const base=pageUrl().split('#')[0];
+        const sep=base.includes('?')?'&':'?';
+        copyText(base+sep+'lt='+encodeURIComponent(data.token)
+          +hashFor(),btn);
+        return;
       }
-    }catch(e){console.error('shareLink failed',e);}
+    }catch(e){console.error('link token failed',e);}
   }
   copyText(pageUrl(),btn);
 }

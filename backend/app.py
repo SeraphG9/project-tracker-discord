@@ -95,6 +95,48 @@ def _route_launch(method, path, query, headers, body, cors, auth, circle_of):
             (auth or {}).get("uid") or "",
             bool(payload.get("apply")))
         return 200, cors, {"destination": dest}
+    if path.endswith("/launch-destination/link-token") and method == "POST":
+        # Shareable link token: member of this circle only.
+        c = circle_of()
+        if not c:
+            return 403, cors, {"error": "circle not accessible"}
+        payload_auth = auth_mod.auth_payload(auth, c)
+        if not (payload_auth.get("authenticated")
+                and payload_auth.get("is_member_of_circle")):
+            return 401, cors, {"error": "login_required"}
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            payload = {}
+        token = reminders_mod.make_launch_link_token(
+            CIRCLE_IDS[c], payload.get("dest"))
+        if not token:
+            return 400, cors, {"error": "bad destination"}
+        return 200, cors, {"token": token}
+    if path.endswith("/launch-destination/link-click") and method == "POST":
+        # The public page records a signed share-link click
+        # before redirecting into Discord. No session exists in
+        # that browser; the signature is the credential, and it
+        # only ever names a destination inside one circle.
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            payload = {}
+        ok = reminders_mod.record_launch_link_click(
+            payload.get("token"))
+        return (200 if ok else 400), cors, {"ok": ok}
+    if path.endswith("/launch-destination/link-clicks") and method == "POST":
+        # An already-open screen that just regained focus asks
+        # whether a share link was clicked moments ago.
+        if not auth:
+            return 401, cors, {"error": "login_required"}
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            payload = {}
+        return 200, cors, {"destination":
+            reminders_mod.latest_launch_link_click(
+                payload.get("guild_id"))}
     if path.endswith("/launch-destination/resolve") and method == "POST":
         # Old DM button with no pending destination left: rebuild
         # pickable choices from this person's reminder history

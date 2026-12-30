@@ -624,6 +624,16 @@ def _identity_db():
         con.execute(
             "ALTER TABLE launch_destinations ADD COLUMN "
             "source TEXT DEFAULT 'dm'")
+    # Signed share-link clicks (2026-12-30): clicking a
+    # discord.com/activities link while the Activity is already
+    # open only focuses the existing frame -- no interaction,
+    # no new custom_id, nothing recorded -- so the open screen
+    # never moved. Share links therefore go through the public
+    # page, which records the click here before redirecting
+    # into Discord; the focused screen then navigates itself.
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS launch_link_clicks("
+        "circle TEXT PRIMARY KEY,dest TEXT,created_at INTEGER)")
     con.commit()
     return con
 

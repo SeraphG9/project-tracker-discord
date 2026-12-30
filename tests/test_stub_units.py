@@ -104,7 +104,39 @@ _main_js = open(os.path.join(
     "main.js")).read()
 check("open activity polls press destination",
       "pollLaunchDestination" in _main_js
-      and "d.source!=='press'" in _main_js)
+      and "d.source==='press'" in _main_js)
+# Share-link clicks: a raw activities link clicked while the
+# Activity is open records nothing, so share links carry a
+# signed token; the public page records the click and the
+# focused screen applies it (focus regain only, not interval).
+_lt = reminders.make_launch_link_token(
+    "111111111111111111", "ticket:15:comment:1")
+check("launch link token issued", bool(_lt))
+check("launch link bad dest rejected",
+      reminders.make_launch_link_token(
+          "111111111111111111", "ticket:15;rm") is None)
+check("launch link click recorded",
+      reminders.record_launch_link_click(_lt))
+_lc = reminders.latest_launch_link_click("111111111111111111")
+check("launch link click fresh",
+      _lc and _lc["dest"] == "ticket:15:comment:1"
+      and _lc["source"] == "link")
+check("launch link click expires",
+      reminders.latest_launch_link_click(
+          "111111111111111111",
+          now=_lc["created_at"] + 121) is None)
+check("launch link forged token rejected",
+      not reminders.record_launch_link_click(_lt + "x"))
+_ticket_js = open(os.path.join(
+    os.path.dirname(__file__), "..", "frontend",
+    "ticket.js")).read()
+check("share link is signed public link",
+      "/launch-destination/link-token" in _ticket_js
+      and "shareLink({" not in _ticket_js)
+check("link click applied on focus only",
+      "pollLaunchDestination(true)" in _main_js
+      and "pollLaunchDestination(false)" in _main_js
+      and "/launch-destination/link-click'" in _main_js)
 # Debug reports: stored per circle, tokens redacted, read
 # back newest first (admin check itself is in routing).
 import debuglog
