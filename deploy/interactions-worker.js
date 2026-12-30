@@ -138,9 +138,12 @@ export default {
       const work = (async () => {
         let result = null;
         try {
+          // Forward OUTSIDE this Worker's route
+          // (interactions*): a subrequest under the route comes
+          // back to this Worker instead of the origin.
           const res = await fetch(
             "https://example.com/api/project-tracker" +
-              "/interactions/setup",
+              "/setup/interaction",
             { method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -165,10 +168,72 @@ export default {
         } else if (result && result.detail) {
           await followUp(result.detail);
         } else {
-          await followUp(
-            "サーバーへの登録に失敗しました。時間をおいて" +
-            "もう一度実行してください。起動ボタンから開いた場合も、" +
-            "サーバー管理者が最初に開いた時点で登録されます。");
+          // Origin unreachable (the host's bot check answers
+          // this Worker's subrequest with a JS splash page, so
+          // registration never arrives): post the explanation
+          // Embed + launch button as a public follow-up from
+          // here instead. Registration then happens when a
+          // server administrator first opens the Activity
+          // (maybe_auto_register on the origin). Administrator
+          // permission is checked here for this fallback; the
+          // origin path also accepts a 管理者 role holder.
+          let permissions = 0n;
+          try {
+            permissions = BigInt(
+              (payload.member || {}).permissions || 0);
+          } catch (e) { /* not an administrator */ }
+          if (!(permissions & 0x8n)) {
+            await followUp(
+              "セットアップはサーバー管理者" +
+              "（Administrator権限）を持つ人だけが実行できます。");
+            return;
+          }
+          let posted = false;
+          try {
+            const res = await fetch(
+              `https://discord.com/api/v10/webhooks/${appId}/${token}`,
+              { method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  embeds: [{
+                    title: "プロジェクト管理ツール『Project Tracker』",
+                    description:
+                      "Bnder TaskManagerと連携した独自のプロジェクト管理" +
+                      "ツールです。\n" +
+                      "チームや自分の今やるべきことを見渡して管理します。" +
+                      "アプリ上でチケットや議題の作成・編集もできます。" +
+                      "設定したGoogle共有ドライブのファイルも、" +
+                      "プレビュー、チェックアウト編集、整理ができます。",
+                    fields: [
+                      { name: "使い方",
+                        value: "下の「起動」ボタンで、このチャンネルで" +
+                               "Project Trackerが開きます。" },
+                      { name: "管理者向け初期設定（任意）",
+                        value: "起動後「管理者設定」タブで、共有ドライブ、" +
+                               "Bnder APIキー、議題を拾うフォーラム、" +
+                               "メンバーとして数えるロールを設定できます。" +
+                               "未設定でもチケット管理はそのまま使えます。" },
+                    ],
+                  }],
+                  components: [{
+                    type: 1,
+                    components: [{
+                      type: 2, style: 1, label: "起動",
+                      custom_id:
+                        `launch-project-tracker:${payload.guild_id}`,
+                    }],
+                  }],
+                  allowed_mentions: { parse: [] },
+                }) });
+            posted = res.ok;
+          } catch (e) { /* reported below */ }
+          await followUp(posted
+            ? "説明と起動ボタンをこのチャンネルに投稿しました。" +
+              "サーバーの登録は、管理者が「起動」ボタンから" +
+              "最初に開いた時点で完了します。" +
+              "ピン留めは手動でお願いします。"
+            : "セットアップに失敗しました。時間をおいて" +
+              "もう一度実行してください。");
         }
       })();
       if (ctx) ctx.waitUntil(work); else await work;
@@ -205,7 +270,7 @@ export default {
         if (user.id) {
           ctx.waitUntil(fetch(
             "https://example.com/api/project-tracker" +
-              "/interactions/launch-record",
+              "/launch-destination/record",
             { method: "POST",
               headers: { "Content-Type": "application/json",
                 "x-launch-record-secret": env.LAUNCH_RECORD_SECRET },
