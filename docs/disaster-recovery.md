@@ -29,34 +29,66 @@
 SQLiteとローカル添付をPostgreSQLとオブジェクトストレージへ
 移す大きな改修になるため、現規模では割に合いません。
 
-## 段階1: 暗号化バックアップを別事業者へ（推奨・ほぼ無料）
+## 段階1: 暗号化バックアップをCloudflare R2へ（2026-12-30決定）
 
 `deploy/backup.py` が、SQLiteの整合性のあるスナップショットと
-コメント添付を1つの暗号化アーカイブにまとめます（プレビュー
-キャッシュやセッション類は除外）。これを日次で作り、ホストの
-外へコピーします。
+コメント添付を1つの暗号化アーカイブにまとめ（プレビュー
+キャッシュやセッション類は除外）、Cloudflare R2へ日次で
+アップロードします。R2はStandard 10GB-月まで無料（以降
+$0.0185/GB-月、公式料金ページ2026-12-30確認）で、現在の
+データ量では無料枠内です。アップロード後はHEADでサイズを
+検証し、R2側も直近14世代だけ残して古いものを削除します。
 
-- 保管先の例: Cloudflare R2（Standard 10GB-月まで無料、以降
-  $0.0185/GB-月、2027年1月以降の新規契約。公式料金ページ
-  2026-12-30確認）、Backblaze B2（最初の10GB無料、以降
-  $6.95/TB-月）。現在のデータ量ではどちらも無料枠内です。
-- パスフレーズ（`PT_BACKUP_PASSPHRASE`）はパスワードマネージャ
-  等、ホストと一緒に失われない場所に保管してください。
+- パスフレーズ（`PT_BACKUP_PASSPHRASE`）はBitwarden等の
+  パスワードマネージャに保管してください。ホスト上にしか無い
+  パスフレーズのバックアップは、ホスト喪失時に復元できません。
   `.env` とサービスアカウントキーを含める場合
-  （`--include-secrets`）は暗号化が必須です。含めない場合は
-  復旧時に再発行・再設定が必要です。
+  （`--include-secrets`）は暗号化が必須です。
 - 復旧目標の目安: 損失は最大でバックアップ間隔（日次なら1日分）、
   復旧作業は下記手順で1時間以内。
+- 他のバックアップとバケットを共用できます。プレフィックスで
+  分ける形（例: `project-tracker/` と `kft/`）にすれば、
+  世代削除は自分のプレフィックス配下だけに働きます。容量は
+  合計で無料枠10GBに収まるか確認してください（KFT共有ドライブ
+  の週次アーカイブは約2.6GB×3世代で約7.8GB、Project Trackerは
+  数MB×14世代のため合計でも枠内です）。
 
-cron例（ホスト側。アーカイブ作成まで。外へのコピーは別途）:
+### 初期設定（手作業）
+
+1. Cloudflareダッシュボードで R2 Object Storage を有効化し、
+   バケットを1つ作る（名前は任意。例: `seraphim-backups`）。
+2. R2の「Manage R2 API Tokens」で、そのバケットだけに
+   Object Read & Write を許可したトークンを作る。表示される
+   Access Key ID と Secret Access Key を控える（再表示不可）。
+   アカウントIDはR2の概要ページで確認できる。
+3. パスフレーズを決めてBitwardenに保存する。
+4. ホストの `~/project-tracker/.backup.env`（権限600、ドキュメント
+   ルート外）に次を書く。チャットやcron行には書かない。
+
+   ```
+   PT_BACKUP_PASSPHRASE=<Bitwardenに保存したもの>
+   PT_R2_ACCOUNT_ID=<アカウントID>
+   PT_R2_BUCKET=<バケット名>
+   PT_R2_ACCESS_KEY_ID=<Access Key ID>
+   PT_R2_SECRET_ACCESS_KEY=<Secret Access Key>
+   # PT_R2_PREFIX=project-tracker/   (既定値のままでよい)
+   ```
+
+5. 手動で1回実行して、R2にオブジェクトが増えることを確認する。
+
+   ```
+   ~/project-tracker/deploy/backup-cron.sh
+   ```
+
+cronは `deploy/backup-cron.sh` を呼ぶ形にしておきます。
+`.backup.env` が無い間はローカルの未暗号化アーカイブだけを作り
+警告をログに残し、ファイルが置かれた日から自動で
+「暗号化＋秘密情報込み＋R2アップロード（失敗時はエラー終了）」
+に切り替わります。
 
 ```
-17 4 * * * PT_BACKUP_PASSPHRASE_FILE=... python3 ~/project-tracker/deploy/backup.py --include-secrets >> ~/project-tracker/logs/backup.log 2>&1
+17 4 * * * ~/project-tracker/deploy/backup-cron.sh >> ~/project-tracker/logs/backup.log 2>&1
 ```
-
-パスフレーズをcron行に直接書かないでください。権限600の
-ファイルから読むラッパー、またはオブジェクトストレージ側の
-認証情報と合わせて管理してください。
 
 ## 段階2: 予備ホスト（ウォームスタンバイ）
 
@@ -86,7 +118,10 @@ UIをGitHub PagesやCloudflare Pagesへ戻すと、ホスト停止中も
 
 1. 新しいホストにコードを配置する（READMEのセルフホスト手順。
    DockerでもCGIでも可）。
-2. バックアップを復元する。
+2. R2のバケットから最新の
+   `project-tracker/project-tracker-YYYYMMDD-HHMMSS.tar.gz.enc`
+   をダウンロードし（Cloudflareダッシュボードからでも可）、
+   Bitwardenに保管したパスフレーズで復元する。
 
    ```
    PT_BACKUP_PASSPHRASE=... python3 deploy/backup.py \
@@ -107,9 +142,6 @@ UIをGitHub PagesやCloudflare Pagesへ戻すと、ホスト停止中も
 
 ## 判断が必要な点
 
-- バックアップ保管先（R2 / B2 / その他）と、その認証情報の
-  置き場所。R2は既存のCloudflareアカウントで始められます。
-- パスフレーズの保管場所（パスワードマネージャ推奨）。
 - 予備VPSを持つか（月額費用と保守の手間）。持たない場合、
   障害時の停止時間は「新しいホストを用意して復元するまで」
   になります。

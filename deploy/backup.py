@@ -21,13 +21,22 @@ Usage:
   PT_BACKUP_PASSPHRASE=... python3 deploy/backup.py --restore \
       ARCHIVE.enc --target /path/to/new-app-dir
 
-The archive is meant to be copied off the host (object storage such
-as Cloudflare R2 / Backblaze B2, another server, local disk).  This
-script only creates/verifies/restores it; see
-docs/disaster-recovery.md for the off-host copy and failover plan.
+Off-host copy: when PT_R2_BUCKET / PT_R2_ACCESS_KEY_ID /
+PT_R2_SECRET_ACCESS_KEY and PT_R2_ACCOUNT_ID (or PT_R2_ENDPOINT)
+are set, the archive is uploaded to Cloudflare R2 (S3-compatible,
+stdlib SigV4, no boto3), verified with HEAD, and older objects
+under the prefix are pruned to --keep generations.  Settings are
+read from the environment or from --env-file (default
+~/project-tracker/.backup.env, KEY=VALUE lines, mode 600; keep the
+passphrase and R2 secret there, never in the crontab).  With
+--require-r2 a missing/failing upload exits nonzero so cron logs
+show it instead of silently keeping only the local copy.
+See docs/disaster-recovery.md for setup and the failover plan.
 """
-import argparse, hashlib, json, os, shutil, sqlite3, subprocess, sys
-import tarfile, tempfile, time
+import argparse, datetime, hashlib, hmac, json, os, shutil, sqlite3
+import subprocess, sys, tarfile, tempfile, time
+import urllib.error, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
 
 EXCLUDE_DIRS = {"preview-cache", "comment-attachment-uploads"}
 EXCLUDE_FILES = {"google-service-account.json", "interactions.log",
@@ -183,6 +192,130 @@ def restore(archive, target, passphrase):
                       "files": len(manifest["files"]),
                       "include_secrets": manifest["include_secrets"]}))
 
+# --- Cloudflare R2 (S3-compatible) upload, stdlib only -------------
+
+def load_env_file(path):
+    """KEY=VALUE lines into os.environ (existing values win)."""
+    if not path or not os.path.isfile(path):
+        return False
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(),
+                                  value.strip().strip("'\""))
+    return True
+
+
+def r2_config():
+    bucket = os.environ.get("PT_R2_BUCKET", "")
+    access = os.environ.get("PT_R2_ACCESS_KEY_ID", "")
+    secret = os.environ.get("PT_R2_SECRET_ACCESS_KEY", "")
+    endpoint = os.environ.get("PT_R2_ENDPOINT", "")
+    account = os.environ.get("PT_R2_ACCOUNT_ID", "")
+    if not endpoint and account:
+        endpoint = "https://%s.r2.cloudflarestorage.com" % account
+    if not (bucket and access and secret and endpoint):
+        return None
+    return {"bucket": bucket, "access": access, "secret": secret,
+            "endpoint": endpoint.rstrip("/"),
+            "prefix": os.environ.get("PT_R2_PREFIX",
+                                     "project-tracker/")}
+
+
+def _sigv4(cfg, method, url, payload_hash, now=None):
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    amzdate = now.strftime("%Y%m%dT%H%M%SZ")
+    datestamp = now.strftime("%Y%m%d")
+    parts = urllib.parse.urlsplit(url)
+    canonical_uri = urllib.parse.quote(parts.path, safe="/~")
+    query = sorted(urllib.parse.parse_qsl(parts.query,
+                                           keep_blank_values=True))
+    canonical_qs = "&".join(
+        "%s=%s" % (urllib.parse.quote(k, safe="~"),
+                   urllib.parse.quote(v, safe="~")) for k, v in query)
+    headers = {"host": parts.netloc, "x-amz-content-sha256":
+               payload_hash, "x-amz-date": amzdate}
+    canonical_headers = "".join("%s:%s\n" % (k, headers[k])
+                                for k in sorted(headers))
+    signed = ";".join(sorted(headers))
+    canonical = "\n".join([method, canonical_uri, canonical_qs,
+                           canonical_headers, signed, payload_hash])
+    scope = "%s/auto/s3/aws4_request" % datestamp
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amzdate, scope,
+                         hashlib.sha256(canonical.encode()).hexdigest()])
+
+    def sign(key, msg):
+        return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+
+    k = sign(("AWS4" + cfg["secret"]).encode(), datestamp)
+    k = sign(k, "auto"); k = sign(k, "s3"); k = sign(k, "aws4_request")
+    signature = hmac.new(k, to_sign.encode(),
+                         hashlib.sha256).hexdigest()
+    headers["Authorization"] = (
+        "AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, "
+        "Signature=%s" % (cfg["access"], scope, signed, signature))
+    return headers
+
+
+def _r2_request(cfg, method, key="", query="", body=None,
+                payload_hash=None):
+    url = "%s/%s/%s" % (cfg["endpoint"], cfg["bucket"],
+                         urllib.parse.quote(key, safe="/~"))
+    if query:
+        url += "?" + query
+    if payload_hash is None:
+        payload_hash = hashlib.sha256(body or b"").hexdigest()
+    headers = _sigv4(cfg, method, url, payload_hash)
+    req = urllib.request.Request(url, data=body, method=method,
+                                 headers=headers)
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        return resp.status, resp.headers, resp.read()
+
+
+def r2_upload(cfg, archive, keep):
+    """PUT one archive, HEAD-verify size, prune to `keep` objects."""
+    key = cfg["prefix"] + os.path.basename(archive)
+    size = os.path.getsize(archive)
+    last = None
+    for attempt in range(3):
+        try:
+            with open(archive, "rb") as f:
+                body = f.read()
+            _r2_request(cfg, "PUT", key, body=body)
+            _st, headers, _b = _r2_request(
+                cfg, "HEAD", key,
+                payload_hash=hashlib.sha256(b"").hexdigest())
+            remote = int(headers.get("Content-Length", "-1"))
+            if remote != size:
+                raise RuntimeError("R2 size mismatch: local %d "
+                                   "remote %d" % (size, remote))
+            break
+        except Exception as exc:  # retry transient network/5xx
+            last = exc
+            if attempt < 2:
+                time.sleep(5 * (attempt + 1))
+    else:
+        raise RuntimeError("R2 upload failed: %s" % last)
+    pruned = []
+    if keep > 0:
+        query = urllib.parse.urlencode(
+            {"list-type": "2", "prefix": cfg["prefix"]})
+        _st, _h, data = _r2_request(cfg, "GET", "", query=query)
+        root = ET.fromstring(data)
+        ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
+        keys = sorted(
+            (el.text for el in root.findall(".//s3:Key", ns)
+             if el.text and el.text.rsplit("/", 1)[-1]
+             .startswith("project-tracker-")),
+            reverse=True)  # timestamped names sort chronologically
+        for old in keys[keep:]:
+            _r2_request(cfg, "DELETE", old)
+            pruned.append(old)
+    return {"r2_key": key, "r2_bytes": size, "r2_pruned": pruned}
+
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
@@ -194,7 +327,14 @@ def main(argv=None):
     p.add_argument("--include-secrets", action="store_true")
     p.add_argument("--restore", metavar="ARCHIVE")
     p.add_argument("--target")
+    p.add_argument("--env-file", default=os.path.expanduser(
+        "~/project-tracker/.backup.env"))
+    p.add_argument("--require-r2", action="store_true",
+                   help="fail if R2 upload is not configured/done")
+    p.add_argument("--upload", metavar="ARCHIVE",
+                   help="upload an existing archive to R2 only")
     a = p.parse_args(argv)
+    load_env_file(a.env_file)
     passphrase = os.environ.get("PT_BACKUP_PASSPHRASE", "")
     if not passphrase and os.environ.get("PT_BACKUP_PASSPHRASE_FILE"):
         with open(os.environ["PT_BACKUP_PASSPHRASE_FILE"]) as f:
@@ -203,9 +343,17 @@ def main(argv=None):
         if not a.target:
             p.error("--restore needs --target")
         restore(a.restore, a.target, passphrase)
-    else:
-        create(a.app_dir, a.out_dir, a.keep, a.include_secrets,
-               passphrase)
+        return
+    archive = a.upload or create(a.app_dir, a.out_dir, a.keep,
+                                 a.include_secrets, passphrase)
+    cfg = r2_config()
+    if cfg is None:
+        msg = {"r2": "skipped (PT_R2_* not configured)"}
+        print(json.dumps(msg))
+        if a.require_r2:
+            raise RuntimeError(msg["r2"])
+        return
+    print(json.dumps(r2_upload(cfg, archive, a.keep)))
 
 
 if __name__ == "__main__":
