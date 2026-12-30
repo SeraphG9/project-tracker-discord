@@ -514,9 +514,17 @@ def maybe_auto_register(auth, guild_id):
     if resolve_circle(guild_id):
         return resolve_circle(guild_id)
     code, guild = discussions_mod._discord_bot_get(f"/guilds/{guild_id}")
-    name = guild.get("name") if code == 200 \
-        and isinstance(guild, dict) else None
-    slug, _created = register_circle(guild_id, name)
+    # The bot must actually be in the server. Launching the
+    # Activity (My Apps) in a server where Project Tracker was
+    # never installed used to register a phantom circle named
+    # by its numeric ID (2026-12-30 user report): the bot could
+    # not read the guild, so no name, no members, auth errors.
+    # Unregistered stays unregistered; the dashboard route
+    # answers with setup guidance instead.
+    if code != 200 or not isinstance(guild, dict) \
+            or not str(guild.get("name") or "").strip():
+        return None
+    slug, _created = register_circle(guild_id, guild["name"])
     return slug
 
 def discord_interactions(headers, body):

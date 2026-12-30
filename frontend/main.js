@@ -577,7 +577,9 @@ function showCirclePicker(resolved){
             ?data.detail
             :T[LANG].activityAuthFailed
              +' (session-cookie: not retained)');
-        $('#app').innerHTML=`<div class="card"><h2>${esc(T[LANG].loadFailed)}</h2><p class="muted">${esc(detail)}</p><div class="tform-actions"><button type="button" onclick="location.reload()">${esc(T[LANG].activityRetry)}</button></div></div>`;
+        const heading=data.error==='circle_not_registered'
+          ?T[LANG].setupRequired:T[LANG].loadFailed;
+        $('#app').innerHTML=`<div class="card"><h2>${esc(heading)}</h2><p class="muted">${esc(detail)}</p><div class="tform-actions"><button type="button" onclick="location.reload()">${esc(T[LANG].activityRetry)}</button></div></div>`;
       }else showOpenInDiscord(data.detail);
       return;
     }

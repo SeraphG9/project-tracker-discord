@@ -81,6 +81,14 @@ check("auto-register non-admin refused", app.maybe_auto_register(auth,"444444444
 discussions._discord_bot_get=lambda p:(200,{"name":"自動登録サーバー"})
 auth["admin_guilds"]=["444444444444444444"]
 check("auto-register admin", app.maybe_auto_register(auth,"444444444444444444")=="444444444444444444")
+# bot not installed in the server: launching there must not
+# register a phantom circle named by its numeric ID
+discussions._discord_bot_get=lambda p:(403,{"message":"Missing Access"})
+auth2={"uid":"7","guilds":["555555555555555555"],
+       "admin_guilds":["555555555555555555"]}
+check("auto-register bot absent refused",
+      app.maybe_auto_register(auth2,"555555555555555555") is None
+      and app.resolve_circle("555555555555555555") is None)
 # --- /assign and /discuss slash commands ---
 def cmd_payload(iid,name,options,guild="222222222222222222",roles=None):
     return {"id":iid,"type":2,

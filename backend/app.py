@@ -184,6 +184,22 @@ def _route_dashboard(method, path, query, headers, body, cors, auth, circle_of):
             or path.endswith("/refresh"):
         c = circle_of()
         if not c:
+            raw = str((query.get("circle") or [""])[0]).strip()
+            if raw.isdigit() and auth and raw in [
+                    str(g) for g in auth.get("guilds") or []]:
+                # A member launched the Activity in a server
+                # where Project Tracker is not set up yet (bot
+                # not installed, or setup not run). That is not
+                # an auth failure and must not register anything:
+                # say what setup takes.
+                return 403, cors, {
+                    "error": "circle_not_registered",
+                    "detail": ("このサーバーではProject Trackerの"
+                               "セットアップがまだ済んでいません。"
+                               "サーバー管理者がProject Trackerの"
+                               "Botをこのサーバーに追加したうえで、"
+                               "/project-tracker-setup を実行して"
+                               "ください。")}
             return 403, cors, {"error": "circle not accessible in this deployment"}
         # Viewing requires Activity authentication as a member
         # of this server (2026-12-29 security review): the guild
