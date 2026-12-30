@@ -765,10 +765,10 @@ code, _, obj = app.handle(
     {"x-edit-token": "bogus"}, b"{}")
 check("edit-delta-begin route", code == 401)
 _BLK = 65536
-def _root(data):
-    hashes = [_hashlib.sha256(data[i:i + _BLK]).digest()
-              for i in range(0, len(data), _BLK)]
-    return drive_edit._delta_root(len(data), _BLK, hashes)
+def _root(data, blk=_BLK):
+    hashes = [_hashlib.sha256(data[i:i + blk]).digest()
+              for i in range(0, len(data), blk)]
+    return drive_edit._delta_root(len(data), blk, hashes)
 _base = b"A" * _BLK + b"B" * _BLK + b"C" * 1000
 _new = b"A" * _BLK + b"X" * _BLK + b"C" * 1000 + b"D" * 500
 _current = {"id": "file1", "name": "big.blend",
@@ -856,16 +856,16 @@ def _set_session(expected_version, expected_modified="t1"):
          "expected_modified": expected_modified,
          "name": "big.blend",
          "mime": "application/octet-stream"}))
-def _manifest(base, new, changed):
-    return {"block_size": _BLK, "base_size": len(base),
-            "base_root": _root(base), "new_size": len(new),
-            "new_root": _root(new), "changed": changed,
+def _manifest(base, new, changed, blk=_BLK):
+    return {"block_size": blk, "base_size": len(base),
+            "base_root": _root(base, blk), "new_size": len(new),
+            "new_root": _root(new, blk), "changed": changed,
             "literal_bytes": sum(
-                drive_edit._delta_block_len(len(new), _BLK, i)
+                drive_edit._delta_block_len(len(new), blk, i)
                 for i in changed),
             "mime_type": "application/octet-stream"}
-def _literals(new, changed):
-    return b"".join(new[i * _BLK:(i + 1) * _BLK] for i in changed)
+def _literals(new, changed, blk=_BLK):
+    return b"".join(new[i * blk:(i + 1) * blk] for i in changed)
 try:
     _set_session("1")
     _man = _manifest(_base, _new, [1, 2])
@@ -990,6 +990,55 @@ try:
           and _r["error"] == "drive_changed"
           and len(_upload_calls) == _calls_before
           and _drive_content["data"] == _base)
+    # Small files diff too: the page scales the block size
+    # down (here 16 bytes on a 64-byte file), so one changed
+    # block is all that travels.
+    _small_base = b"0123456789abcdef" * 4
+    _small_new = _small_base[:16] + b"X" * 16 + _small_base[32:]
+    _current["version"] = "20"
+    _current["size"] = str(len(_small_base))
+    _drive_content["data"] = _small_base
+    _current["md5Checksum"] = _hashlib.md5(
+        _small_base).hexdigest()
+    _received["data"] = bytearray(); _received["end"] = 0
+    _set_session("20")
+    code, _beg6 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token",
+        _manifest(_small_base, _small_new, [1], blk=16))
+    check("delta small file begin",
+          code == 200 and _beg6["literal_bytes"] == 16)
+    _did6 = _beg6["delta_id"]
+    drive_edit.drive_edit_delta_chunk(
+        slug, "delta-token",
+        {"delta_id": [_did6], "offset": ["0"]},
+        _literals(_small_new, [1], blk=16))
+    _step = {}
+    for _ in range(10):
+        code, _step = drive_edit.drive_edit_delta_step(
+            slug, "delta-token", {"delta_id": _did6})
+        if _step.get("done"):
+            break
+    check("delta small file applied",
+          code == 200 and _step.get("done")
+          and _drive_content["data"] == _small_new)
+    # An empty file is a valid delta baseline/result too.
+    _current["version"] = "21"
+    _current["size"] = "0"
+    _drive_content["data"] = b""
+    _current["md5Checksum"] = _hashlib.md5(b"").hexdigest()
+    _set_session("21")
+    code, _beg7 = drive_edit.drive_edit_delta_begin(
+        slug, "delta-token", _manifest(b"", b"", [], blk=16))
+    _did7 = _beg7.get("delta_id", "")
+    _step = {}
+    for _ in range(10):
+        code, _step = drive_edit.drive_edit_delta_step(
+            slug, "delta-token", {"delta_id": _did7})
+        if _step.get("done"):
+            break
+    check("delta empty file",
+          code == 200 and _step.get("done")
+          and _drive_content["data"] == b"")
 finally:
     _drive2._drive_in_root = _orig_in_root
     _drive2._check_lock = _orig_check_lock
@@ -1001,7 +1050,9 @@ check("delta frontend wiring",
       "edit-delta-begin" in _edit_html
       and "edit-delta-chunk" in _edit_html
       and "edit-delta-step" in _edit_html
-      and "DELTA_MIN=4*1024*1024" in _edit_html
+      and "DELTA_MIN" not in _edit_html
+      and "function deltaBlockSize" in _edit_html
+      and "baselinePromise(file,false,block)" in _edit_html
       and "baselinePromise" in _edit_html
       and "'delta_base_mismatch'" in _edit_html
       and "drive_changed" not in _edit_html.split(
@@ -1009,7 +1060,9 @@ check("delta frontend wiring",
 check("delta help wording",
       "変わった部分だけを送信します" in _ticket_js
       and "only the changed parts" in _ticket_js
-      and "差分を適用せず" in _ticket_js)
+      and "差分を適用せず" in _ticket_js
+      and "4MB以上のファイルは" not in _ticket_js
+      and "For files of 4MB or more" not in _ticket_js)
 
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

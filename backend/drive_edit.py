@@ -1051,8 +1051,13 @@ def drive_edit_synced(circle, token, fields):
 # Each step call does one bounded unit (download, assemble,
 # or one 8MB upload chunk) so no CGI request has to move a
 # whole large file in both directions at once.
-DELTA_BLOCK_MIN = 64 * 1024
+# The page scales the block size with the file (about 64
+# blocks, at most 256KB) so files of any size diff; the
+# block-count cap keeps a tiny block size on a huge file
+# from turning into an unbounded manifest.
+DELTA_BLOCK_MIN = 1
 DELTA_BLOCK_MAX = 1024 * 1024
+DELTA_MAX_BLOCKS = 4096
 DELTA_MAX_ACTIVE = 4
 DELTA_TTL = 24 * 3600
 DELTA_UPLOAD_CHUNK = 8 * 1024 * 1024
@@ -1355,8 +1360,13 @@ def drive_edit_delta_begin(circle, token, fields):
     base_root = str(fields.get("base_root") or "")
     new_root = str(fields.get("new_root") or "")
     if not (DELTA_BLOCK_MIN <= block <= DELTA_BLOCK_MAX) \
-            or not (0 < base_size <= DRIVE_OPEN_MAX) \
-            or not (0 < new_size <= DRIVE_OPEN_MAX) \
+            or not (0 <= base_size <= DRIVE_OPEN_MAX) \
+            or not (0 <= new_size <= DRIVE_OPEN_MAX) \
+            or _delta_block_count(base_size, block) \
+                > DELTA_MAX_BLOCKS \
+            or _delta_block_count(new_size, block) \
+                > DELTA_MAX_BLOCKS \
+            or len(changed) > DELTA_MAX_BLOCKS \
             or not DELTA_ROOT_RE.match(base_root) \
             or not DELTA_ROOT_RE.match(new_root) \
             or changed != sorted(set(changed)) \

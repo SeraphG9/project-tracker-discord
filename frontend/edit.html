@@ -468,40 +468,54 @@ function putChunk(url,blob,range,onProgress,headers){
     xhr.send(blob);
   });
 }
-// Delta reflection (2026-12-30): for files of 4MB or more,
-// hash fixed 256KB blocks of the last reflected content and
-// of the new save and send only the changed blocks; the
-// server reassembles against the Drive content and uploads
-// whole (the Drive API has no partial update). A delta is
-// only valid against its exact baseline: if Drive changed
-// first the server refuses (409 drive_changed) and the
-// existing overwrite prompt decides; if our baseline was
-// wrong (a file edited before it was dropped) the server
-// says delta_base_mismatch and we fall back to sending the
-// whole file. When most blocks changed, sending whole is
-// cheaper than the delta round trips, so that is what
-// happens. Baselines are hashes only, never content.
-const DELTA_MIN=4*1024*1024,DELTA_BLOCK=256*1024;
+// Delta reflection (2026-12-30): whatever the file size,
+// hash blocks of the last reflected content and of the new
+// save and send only the changed blocks; the server
+// reassembles against the Drive content and uploads whole
+// (the Drive API has no partial update). The block size
+// scales with the file (about 64 blocks, at most 256KB) so
+// a small file still splits into blocks worth diffing. A
+// delta is only valid against its exact baseline: if Drive
+// changed first the server refuses (409 drive_changed) and
+// the existing overwrite prompt decides; if our baseline
+// was wrong (a file edited before it was dropped) the
+// server says delta_base_mismatch and we fall back to
+// sending the whole file. When most blocks changed,
+// sending whole is cheaper than the delta round trips, so
+// that is what happens. Baselines are hashes only, never
+// content.
+const DELTA_BLOCK_MAX=256*1024,DELTA_MAX_BLOCKS=4096;
 let singleBaseline=null;
+function deltaBlockSize(size){
+  let block=1;
+  while(block<DELTA_BLOCK_MAX&&block*64<size)block*=2;
+  return block;
+}
 function hexOf(buf){
   return [...new Uint8Array(buf)]
     .map(b=>b.toString(16).padStart(2,'0')).join('');
 }
-async function hashBlocks(blob,assumed){
-  if(!blob||blob.size<DELTA_MIN||!window.crypto
-      ||!crypto.subtle)return null;
-  const count=Math.ceil(blob.size/DELTA_BLOCK),hashes=[];
+async function hashBlocks(blob,assumed,blockSize){
+  if(!blob||!window.crypto||!crypto.subtle)return null;
+  const block=blockSize||deltaBlockSize(blob.size);
+  const count=Math.ceil(blob.size/block),hashes=[];
+  // Small files: one read, then digest views of it, instead
+  // of a Blob slice per block.
+  const whole=blob.size<=1024*1024
+    ?new Uint8Array(await blob.arrayBuffer()):null;
   for(let i=0;i<count;i+=8){
     const batch=[];
-    for(let j=i;j<Math.min(i+8,count);j++)
-      batch.push(blob.slice(j*DELTA_BLOCK,
-        Math.min((j+1)*DELTA_BLOCK,blob.size))
-        .arrayBuffer()
-        .then(b=>crypto.subtle.digest('SHA-256',b)));
+    for(let j=i;j<Math.min(i+8,count);j++){
+      const start=j*block,end=Math.min((j+1)*block,blob.size);
+      batch.push((whole
+        ?crypto.subtle.digest('SHA-256',
+            whole.subarray(start,end))
+        :blob.slice(start,end).arrayBuffer()
+            .then(b=>crypto.subtle.digest('SHA-256',b))));
+    }
     for(const d of await Promise.all(batch))hashes.push(hexOf(d));
   }
-  const head=new TextEncoder()
-    .encode(blob.size+':'+DELTA_BLOCK+':');
+  const head=new TextEncoder().encode(blob.size+':'+block+':');
   const rootBuf=new Uint8Array(head.length+hashes.length*32);
   rootBuf.set(head);
   hashes.forEach((h,i)=>{
@@ -510,16 +524,17 @@ async function hashBlocks(blob,assumed){
         =parseInt(h.slice(k*2,k*2+2),16);
   });
   const root=hexOf(await crypto.subtle.digest('SHA-256',rootBuf));
-  return {blockSize:DELTA_BLOCK,size:blob.size,hashes,root,
+  return {blockSize:block,size:blob.size,hashes,root,
           assumed:!!assumed};
 }
-function baselinePromise(blob,assumed){
-  return hashBlocks(blob,assumed).catch(()=>null);
+function baselinePromise(blob,assumed,blockSize){
+  return hashBlocks(blob,assumed,blockSize).catch(()=>null);
 }
 function deltaPlan(baseline,newHashes,fileSize){
+  const block=baseline.blockSize||DELTA_BLOCK_MAX;
   const changed=[];let literal=0;
   const blockLen=(size,i)=>
-    Math.max(0,Math.min(DELTA_BLOCK,size-i*DELTA_BLOCK));
+    Math.max(0,Math.min(block,size-i*block));
   for(let i=0;i<newHashes.hashes.length;i++){
     const len=blockLen(fileSize,i);
     if(i>=baseline.hashes.length
@@ -531,10 +546,11 @@ function deltaPlan(baseline,newHashes,fileSize){
   return {changed,literal};
 }
 async function uploadDelta(file,target,baseline,newHashes,plan){
+  const block=baseline.blockSize||DELTA_BLOCK_MAX;
   const begin=await api('edit-delta-begin',{
     file_id:target.file_id||'',path:target.path||'',
     mime_type:target.mime||file.type||INFO.mime,
-    block_size:DELTA_BLOCK,base_size:baseline.size,
+    block_size:block,base_size:baseline.size,
     base_root:baseline.root,new_size:file.size,
     new_root:newHashes.root,changed:plan.changed,
     literal_bytes:plan.literal});
@@ -543,8 +559,8 @@ async function uploadDelta(file,target,baseline,newHashes,plan){
     result=begin.file||{};
   }else{
     const literalBlob=new Blob(plan.changed.map(i=>
-      file.slice(i*DELTA_BLOCK,
-        Math.min((i+1)*DELTA_BLOCK,file.size))));
+      file.slice(i*block,
+        Math.min((i+1)*block,file.size))));
     let offset=begin.received||0;
     const chunk=begin.chunk_size||4*1024*1024;
     setProgress(offset,plan.literal,T.delta);
@@ -612,30 +628,41 @@ async function uploadFile(file,force,target){
   target=target||{};
   let baseline=null,newHashes=null;
   if(!force&&target.baseline)baseline=await target.baseline;
-  if(!force&&baseline&&file.size>=DELTA_MIN){
-    newHashes=await baselinePromise(file,false);
-    if(newHashes){
-      const plan=deltaPlan(baseline,newHashes,file.size);
-      if(plan.literal<=file.size/2
-          &&(plan.changed.length||baseline.assumed)){
-        try{
-          const result=await uploadDelta(
-            file,target,baseline,newHashes,plan);
-          result.delta={literal:plan.literal,total:file.size};
-          result.newBaseline=newHashes;
-          return result;
-        }catch(e){
-          // Conflicts and unknown outcomes never fall back:
-          // a whole upload would silently overwrite the
-          // other change the conflict is about.
-          if(!DELTA_FALLBACK_CODES.has(e.code))throw e;
+  if(!force&&baseline){
+    const block=baseline.blockSize||DELTA_BLOCK_MAX;
+    // A save that grew far past its baseline would need an
+    // unreasonable number of blocks at the baseline's block
+    // size; it goes whole and is re-baselined below.
+    if(Math.ceil(file.size/block)<=DELTA_MAX_BLOCKS){
+      newHashes=await baselinePromise(file,false,block);
+      if(newHashes){
+        const plan=deltaPlan(baseline,newHashes,file.size);
+        if(plan.literal<=file.size/2
+            &&(plan.changed.length||baseline.assumed)){
+          try{
+            const result=await uploadDelta(
+              file,target,baseline,newHashes,plan);
+            result.delta={literal:plan.literal,total:file.size};
+            // Re-baseline at the block size for the new
+            // size, so the next save diffs as finely.
+            result.newBaseline=
+              deltaBlockSize(file.size)===block?newHashes
+              :(await baselinePromise(file,false))||newHashes;
+            return result;
+          }catch(e){
+            // Conflicts and unknown outcomes never fall back:
+            // a whole upload would silently overwrite the
+            // other change the conflict is about.
+            if(!DELTA_FALLBACK_CODES.has(e.code))throw e;
+          }
         }
       }
     }
   }
   const result=await uploadFileFull(file,force,target);
-  result.newBaseline=file.size>=DELTA_MIN
-    ?(newHashes||await baselinePromise(file,false)):null;
+  result.newBaseline=newHashes
+      &&newHashes.blockSize===deltaBlockSize(file.size)
+    ?newHashes:await baselinePromise(file,false);
   return result;
 }
 async function uploadFileFull(file,force,target){
