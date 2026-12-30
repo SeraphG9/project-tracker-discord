@@ -154,8 +154,11 @@ async function openDetail(id,commentNum){
     +`<section class="comments" id="comments"><h3>${T[LANG].comments}</h3>
        <div id="commentList"><p class="muted">${T[LANG].loadingComments}</p></div>
        <form id="commentForm" class="comment-form" novalidate>
-              <label class="comment-label"><span>${T[LANG].comments}${reqMark()}</span>
-              <textarea name="text" rows="3" maxlength="4000" required placeholder="${T[LANG].commentPlaceholder}"${canEdit()?'':' disabled'}></textarea></label>
+              <label class="comment-label"><span>${T[LANG].comments}</span>
+              <textarea name="text" rows="3" maxlength="4000" placeholder="${T[LANG].commentPlaceholder}"${canEdit()?'':' disabled'}></textarea></label>
+              <label class="comment-label"><span>${T[LANG].attachFile}</span>
+              <input type="file" name="attachments" multiple${canEdit()?'':' disabled'}>
+              <span class="muted">${T[LANG].attachNote}</span></label>
               <div class="tform-actions">${editBtn(`<button type="submit" class="primary">${T[LANG].postComment}</button>`)}</div>
               <p id="commentResult" class="muted"></p></form>
      </section>`);
@@ -214,7 +217,7 @@ const PAGE_HELP={
    ["board-tickets","チケットの操作：カードをクリックするとポップアップで見て編集できます。「+ チケットを作成」で新しいチケットを作れます（タイトル・開始日・終了日・プロジェクトが必須、担当は未定でも可）。カードの「完了」ボタンでその場で完了にできます。","Ticket Operations: click a card to view and edit it in a popup. New Ticket creates a ticket (title, start date, end date and project required; the assignee may stay unassigned). A card's Done button completes it on the spot."],
    ["board-drag","ドラッグ：カードを別の列へドラッグするとステータスが変わります。タスクを別のタスクに重ねると子チケットになります（親子はこのアプリ上だけの設定です）。","Dragging: drag a card to another column to change its status. Drop a task onto another task to make it a child (parent/child lives only in this app)."],
    ["ticket-edit","チケットの編集：ポップアップでタイトル・ステータス・開始日・終了日・説明を編集し、「保存」を押すと保存されます。Bnder TaskManagerと連携済みの場合はそちらにも反映されます。主担当は1人、副担当は「+ 副担当を追加」で複数人（このアプリ上だけの設定）。プロジェクト・セクション・親チケットもここで設定し、プロジェクトの追加・編集もポップアップからできます（追加・編集はマネージャーのみ）。子チケットは「+ 子チケットを追加」から作れます。必須項目が空のまま保存するとその欄が赤くなってシェイクし、保存していない変更があるまま閉じようとすると確認が出ます。","Editing a Ticket: title, status, start/end dates and description are edited in the popup and saved (also reflected in Bnder TaskManager where it is linked). One main assignee, several sub assignees via Add Sub Assignee (only in this app). Project, section and parent ticket are set here too, and projects can be added/edited in the popup (managers only). Subtasks are added with Add Subtask. Saving with a required field empty turns it red and shakes it; closing with unsaved changes asks first."],
-   ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins."],
+   ["ticket-comment","コメント・リンク・削除：「リンクを共有」で、そのチケットを直接開くActivityのリンクを共有できます（ブラウザではURLをコピーします）。ポップアップの下でコメントを投稿でき、コメント番号をクリックするとそのコメントへのリンクを共有できます。「削除」は確認のうえ消えます（Bnder連携時はBnderからも消えます）。コメントはBnder未導入時もこのアプリに保存され、担当者と既存のコメント投稿者へDMが届きます。自分のコメントは編集でき、削除は本人と管理者ができます。コメントにはファイルを添付できます（1件10MBまで、5件まで）。添付ファイルはこのアプリに保存され、Bnder TaskManagerには反映されません。","Comments, Links, Deletion: Share Link shares an Activity link that opens the ticket directly (in a browser it copies the URL). Comments are posted at the bottom of the popup; clicking a comment number shares a link to that comment. Delete removes the ticket after confirmation (from Bnder too, where it is introduced). Comments are kept in this app where Bnder is not introduced, and assignees and previous commenters get a DM. You can edit your own comments; deletion is for the author and admins. Files can be attached to a comment (up to 5 files, 10MB each). Attachments are kept in this app and are not reflected in Bnder TaskManager."],
   ]},
  waiting:{ja:{body:"誰かに担当をお願いしていて、返事を待っていることが並びます。ボードの状態ではなく、独立した項目です。合意が取れるまでは、その人の担当や遅れにはなりません。「自分の作業」では自分宛ての分だけが出ます。"},
   en:{body:"Things someone has been asked to take on, still awaiting their answer. This is its own item, not a board status. Until they agree, it is not their assignment or their delay. My Work shows only items addressed to you."},items:[
@@ -321,6 +324,8 @@ const HELP_STRUCTURED={
      "副担当はこのアプリ上だけの設定です。",
      "プロジェクトの追加・編集はマネージャーのみです。",
      "自分のコメントは編集でき、コメントの削除は本人と管理者ができます。",
+     "コメントにはファイルを添付できます（1件10MBまで、5件まで）。",
+     "添付ファイルはこのアプリに保存され、Bnder TaskManagerには反映されません。",
    ],null],
    ["トラブル対応",[
      "必須項目が空のまま保存すると、その欄が赤くなってシェイクします。",
@@ -375,7 +380,7 @@ const HELP_STRUCTURED={
      "Parent/child lives only in this app.",
      "Sub assignees live only in this app.",
      "Adding and editing projects is for managers only.",
-     "You can edit your own comments; comment deletion is for the author and admins.",
+     "You can edit your own comments; comment deletion is for the author and admins. Files can be attached to a comment (up to 5 files, 10MB each). Attachments are kept in this app and are not reflected in Bnder TaskManager.",
    ],null],
    ["Troubleshooting",[
      "Saving with a required field empty turns it red and shakes it.",
@@ -1011,7 +1016,8 @@ function renderComments(data){
         <span class="muted">${esc(commentDate(c.created_at))}</span>
         ${mine(c)?`<button type="button" class="btn-small" onclick="editComment(${c.number})">${T[LANG].editComment}</button>`:''}
         ${(mine(c)||(canEdit()&&isAdmin()))?`<button type="button" class="btn-small danger" onclick="deleteComment(${c.number})">${T[LANG].deleteComment}</button>`:''}</p>
-        <div class="comment-body md">${discordMarkdown(c.text)}</div></article>`).join('')
+        <div class="comment-body md">${discordMarkdown(c.text)}</div>
+        ${(c.attachments&&c.attachments.length)?`<ul class="comment-attachments">${c.attachments.map(a=>`<li><button type="button" class="btn-small" onclick="downloadCommentAttachment(${a.id})">${esc(a.name)}</button> <span class="muted">${esc(fmtSize(a.size))}</span></li>`).join('')}</ul>`:''}</article>`).join('')
       :`<p class="muted">${T[LANG].noComments}</p>`);
   if(OPEN_COMMENT){
     const el=document.getElementById('comment-'+OPEN_COMMENT);
@@ -1030,12 +1036,41 @@ async function loadComments(id){
     if(box&&OPEN_TICKET===id) box.innerHTML=`<p class="muted">${T[LANG].failed}: ${esc(e.message)}</p>`;
   }
 }
+function fmtSize(n){
+  n=Number(n||0);
+  if(n<1024) return n+' B';
+  if(n<1024*1024) return Math.round(n/1024)+' KB';
+  return (n/1024/1024).toFixed(1)+' MB';
+}
+async function downloadCommentAttachment(aid){
+  try{
+    const data=await apiPost('/api/tickets/'+OPEN_TICKET
+      +'/comments/attachments/'+aid+'/link',{});
+    if(await openExternal(data.url))
+      await showMessage(T[LANG].downloadStarted);
+  }catch(e){showMessage(T[LANG].failed+': '+e.message);}
+}
 async function postComment(id,f){
   const out=$('#commentResult');
-  if(!validateRequired(f)){if(out)out.textContent=T[LANG].requiredMissing;return;}
   const text=f.text.value.trim();
+  const chosen=f.attachments?[...f.attachments.files]:[];
+  if(!text&&!chosen.length){
+    if(out)out.textContent=T[LANG].requiredMissing;return;}
+  if(chosen.length>5||chosen.some(x=>x.size>10*1024*1024)){
+    if(out)out.textContent=T[LANG].attachTooLarge;return;}
   try{
-    const data=await apiPost('/api/tickets/'+id+'/comments',{text});
+    const attachments=[];
+    for(const file of chosen){
+      const buf=new Uint8Array(await file.arrayBuffer());
+      let bin='';const CH=0x8000;
+      for(let i=0;i<buf.length;i+=CH)
+        bin+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));
+      attachments.push({name:file.name,
+        mime:file.type||'application/octet-stream',
+        data_b64:btoa(bin)});
+    }
+    const data=await apiPost('/api/tickets/'+id+'/comments',
+      {text,attachments});
     f.reset(); if(MODAL_BASELINE)MODAL_BASELINE.set(f.text,''); renderComments(data);
     const list=data.comments||[];
     if(list.length){

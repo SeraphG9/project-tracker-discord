@@ -348,5 +348,40 @@ check("help operations numbered, dialog controls in steps",
       and _people_js.count('class="form-steps"') >= 6
       and ".form-steps" in _index_html)
 
+# Comment attachments (2026-12-30): stored server-side, listed on
+# the comment, downloadable, removed with the comment.
+import base64 as _b64
+import comments as _comments
+code, res = app.ticket_create(slug, {"title": "添付対象", "project_id": "main", "start_date": "2026-12-30", "end_date": "2026-12-31"})
+_atid = res["ticket"]["id"] if isinstance(res.get("ticket"), dict) else res.get("id")
+code, res = _comments.ticket_comment_create(
+    slug, _atid,
+    {"text": "", "attachments": [{"name": "a.txt", "mime": "text/plain",
+     "data_b64": _b64.b64encode("hello".encode()).decode()}]},
+    actor_id="111", actor_name="User One")
+_atts = (res.get("comments") or [{}])[-1].get("attachments") or []
+check("comment attachment stored+listed", code == 201 and len(_atts) == 1
+      and _atts[0]["name"] == "a.txt" and _atts[0]["size"] == 5)
+code, _hdrs, _data = _comments.comment_attachment_download(
+    slug, _atid, _atts[0]["id"])
+check("comment attachment download", code == 200 and _data == b"hello")
+code, res = _comments.ticket_comment_create(
+    slug, _atid, {"text": "", "attachments": [{"name": "big.bin",
+     "data_b64": _b64.b64encode(b"x" * (10 * 1024 * 1024 + 1)).decode()}]},
+    actor_id="111", actor_name="User One")
+check("comment attachment too large refused", code == 400)
+_cid = res.get("comments")
+code, res = _comments.ticket_comments(slug, _atid)
+_local_cid = res["comments"][-1]["id"]
+code, res = _comments.ticket_comment_modify(
+    slug, _atid, {"comment_id": _local_cid, "confirm": True},
+    actor_id="111", delete=True)
+code2, _h, _d = _comments.comment_attachment_download(
+    slug, _atid, _atts[0]["id"])
+check("comment delete removes attachment", code == 200 and code2 == 404)
+check("save button label plain",
+      "save:'保存'" in _i18n_js and "save:'Save'" in _i18n_js
+      and "保存してBnderへ反映" not in _i18n_js)
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

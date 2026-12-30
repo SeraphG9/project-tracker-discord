@@ -244,6 +244,7 @@ CREATE TABLE IF NOT EXISTS bnder_members(member_id TEXT PRIMARY KEY,name TEXT,us
 CREATE TABLE IF NOT EXISTS discord_members(member_id TEXT PRIMARY KEY,name TEXT,username TEXT,roles TEXT,fetched_at INTEGER,avatar_url TEXT);
 CREATE TABLE IF NOT EXISTS comment_authors(bnder_comment_id TEXT PRIMARY KEY,discord_id TEXT,name TEXT);
 CREATE TABLE IF NOT EXISTS ticket_comments(id INTEGER PRIMARY KEY,ticket_id INTEGER,discord_id TEXT,name TEXT,text TEXT,created_at INTEGER);
+CREATE TABLE IF NOT EXISTS comment_attachments(id INTEGER PRIMARY KEY,ticket_id INTEGER,comment_ref TEXT,filename TEXT,mime TEXT,size INTEGER,stored_name TEXT,created_at INTEGER);
 CREATE TABLE IF NOT EXISTS discussion_threads(thread_id TEXT PRIMARY KEY,title TEXT,parent_id TEXT,parent_name TEXT,archived INTEGER DEFAULT 0,last_message_id TEXT,state TEXT DEFAULT 'open',fetched_at INTEGER,description TEXT,image_url TEXT);
 CREATE TABLE IF NOT EXISTS member_roles(member_key TEXT PRIMARY KEY,discord_id TEXT,name TEXT,role TEXT,updated_by TEXT,updated_at INTEGER);
 CREATE TABLE IF NOT EXISTS sections(id INTEGER PRIMARY KEY,name TEXT,leader_key TEXT,leader_discord_id TEXT,leader_name TEXT,updated_by TEXT,updated_at INTEGER);

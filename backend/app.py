@@ -655,6 +655,29 @@ def _route_discussions(method, path, query, headers, body, cors, auth, circle_of
         return code, cors, obj
 
 def _route_tickets(method, path, query, headers, body, cors, auth, circle_of):
+    am = re.search(r"/tickets/(\d+)/comments/attachments/(\d+)(/link)?$", path)
+    if am and ((method == "GET" and not am.group(3))
+               or (method == "POST" and am.group(3))):
+        c = circle_of()
+        if not c:
+            return 403, cors, {"error": "circle not accessible"}
+        tid, aid = int(am.group(1)), int(am.group(2))
+        token_ok = (method == "GET"
+                    and comments_mod._attachment_token_ok(
+                        c, tid, aid, (query.get("token") or [""])[0]))
+        payload_auth = auth_mod.auth_payload(auth, c)
+        if not token_ok and not (payload_auth.get("authenticated")
+                and payload_auth.get("is_member_of_circle")):
+            return 401, cors, {"error": "login_required",
+                               "detail": "DiscordのActivityから開いてください。"}
+        if method == "POST":
+            code, obj = comments_mod.comment_attachment_link(
+                c, tid, aid,
+                canonical_id((auth or {}).get("uid") or "") or None)
+            return code, cors, obj
+        code, extra, obj = comments_mod.comment_attachment_download(
+            c, tid, aid)
+        return code, cors + extra, obj
     cm = re.search(r"/tickets/(\d+)/comments$", path)
     if cm and method == "GET":
         c = circle_of()
@@ -814,7 +837,8 @@ class H(BaseHTTPRequestHandler):
         path = u.path
         if path.startswith("/api/") and not path.startswith("/api/project-tracker"):
             path = "/api/project-tracker" + path[len("/api"):]
-        if method == "GET" and not ("/auth/" in path or path.endswith(
+        if method == "GET" and not ("/auth/" in path
+                or "/comments/attachments/" in path or path.endswith(
                 ("/circles", "/dashboard", "/bnder/sync", "/refresh", "/project-tracker", "/comments", "/files", "/files/open", "/logo"))):
             return self._static(u.path)
         code, hdrs, obj = handle(method, path, q, headers, body)
