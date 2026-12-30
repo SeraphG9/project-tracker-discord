@@ -674,6 +674,24 @@ check("mobile browser waits for tap, no auto-redirect",
       and "Android|iPhone|iPad|iPod" in _main_js
       and _main_js.index("mobileBrowser")
           < _main_js.index("location.replace(url)"))
+# Mobile Discord does not start the Activity from an
+# activities link (it opens the bot DM and nothing happens,
+# 2026-12-30 esora report): the guidance button must go to
+# the pinned launch-button message instead, and the freshly
+# launched screen must apply the recorded link destination.
+check("mobile guidance goes to pinned launch message",
+      "AUTH.launch_message_url" in _main_js
+      and "openInDiscordHintMobile" in _main_js
+      and "pollLaunchDestination(false,true)" in _main_js)
+app._registry_set_setup_message(
+    "111111111111111111", "222222222222222222",
+    "333333333333333333")
+check("launch message url from registry",
+      app.launch_message_url(slug)
+      == "https://discord.com/channels/111111111111111111"
+         "/222222222222222222/333333333333333333"
+      and app.auth_payload(None, slug)["launch_message_url"]
+          == app.launch_message_url(slug))
 
 _people_js = open(os.path.join(os.path.dirname(__file__), "..",
                                "frontend", "people.js")).read()

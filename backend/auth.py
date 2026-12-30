@@ -155,19 +155,47 @@ def auth_from_request(cookie_header, session_header=""):
             best = auth
     return best
 
+def launch_message_url(circle):
+    """Discord URL of this circle's pinned launch-button message.
+
+    Mobile Discord does not start the Activity from a
+    discord.com/activities/<app> link tapped in a browser: the
+    app opens the bot DM and nothing happens (2026-12-30 esora
+    report). A channels/<guild>/<channel>/<message> link does
+    open the app at that message, and the pinned button there
+    launches the Activity through an interaction, which works
+    on mobile. The IDs are identifiers, not credentials --
+    Discord still enforces channel permissions -- so this is
+    safe to hand to the unauthenticated guidance screen, which
+    already knows the guild ID from the shared link. Empty
+    when setup has not recorded a launch message.
+    """
+    if not circle:
+        return ""
+    row = _registry_row(CIRCLE_IDS.get(circle) or "") or {}
+    channel = str(row.get("setup_channel_id") or "")
+    message = str(row.get("setup_message_id") or "")
+    if not (channel.isdigit() and message.isdigit()):
+        return ""
+    return ("https://discord.com/channels/"
+            + CIRCLE_IDS[circle] + "/" + channel + "/" + message)
+
 def auth_payload(auth, circle=None):
     """What the frontend needs to render login state + personal dashboard."""
     if not login_enabled():
-        return {"login_enabled": False, "authenticated": False}
+        return {"login_enabled": False, "authenticated": False,
+                "launch_message_url": launch_message_url(circle)}
     if not auth:
         # client_id is public; the Discord Activity frontend needs
         # it to start the Embedded App SDK handshake.
         return {"login_enabled": True, "authenticated": False,
-                "client_id": discord_client_id()}
+                "client_id": discord_client_id(),
+                "launch_message_url": launch_message_url(circle)}
     guilds = auth.get("guilds") or []
     payload = {
         "login_enabled": True,
         "client_id": discord_client_id(),
+        "launch_message_url": launch_message_url(circle),
         "authenticated": True,
         "user": {"id": auth.get("uid"), "username": auth.get("username"),
                  "global_name": auth.get("global_name"),
@@ -636,4 +664,4 @@ def auth_logout():
 
 # ---------------------------------------------------------------- request core
 
-__all__ = ['SESSION_COOKIE', 'SESSION_TTL', '_b64d', '_b64e', '_cookie_header', '_discord_error_detail', '_discord_json', '_exchange_code', '_log_activity_auth', '_session_for_token', '_session_key', '_valid_return_to', 'auth_activity_session', 'auth_activity_token', 'auth_callback', 'auth_from_cookie', 'auth_from_request', 'auth_login', 'auth_logout', 'auth_payload', 'discord_client_id', 'discord_client_secret', 'login_enabled', 'member_map', 'redirect_uri', 'resolve_member_name', 'sign_payload', 'verify_payload']
+__all__ = ['SESSION_COOKIE', 'SESSION_TTL', '_b64d', '_b64e', '_cookie_header', '_discord_error_detail', '_discord_json', '_exchange_code', '_log_activity_auth', '_session_for_token', '_session_key', '_valid_return_to', 'auth_activity_session', 'auth_activity_token', 'auth_callback', 'auth_from_cookie', 'auth_from_request', 'auth_login', 'auth_logout', 'auth_payload', 'discord_client_id', 'discord_client_secret', 'launch_message_url', 'login_enabled', 'member_map', 'redirect_uri', 'resolve_member_name', 'sign_payload', 'verify_payload']

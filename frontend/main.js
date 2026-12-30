@@ -260,14 +260,19 @@ async function applyLaunchDest(guildId,dest){
   closeModal();setHash();render();window.scrollTo(0,0);
   if(scope==='files'&&DATA) loadFiles();
 }
-async function pollLaunchDestination(focused){
+async function pollLaunchDestination(focused,startup){
   if(!IN_DISCORD||_launchPolling||!DATA
      ||document.visibilityState!=='visible') return;
   _launchPolling=true;
   try{
     const d=await consumeLaunchDestination(true);
+    // A press record is this person's own, so one from just
+    // before this frame loaded is the press that launched it
+    // (mobile: guidance tap -> pinned message -> Launch
+    // button, all before the frame exists). Three minutes
+    // covers that walk without resurrecting an old press.
     if(d&&d.source==='press'
-       &&(d.created_at||0)>=_launchBaseline-1){
+       &&(d.created_at||0)>=_launchBaseline-180){
       const stamp=d.created_at+'|'+d.dest+'|'+d.guild_id;
       if(stamp!==_launchStamp){
         _launchStamp=stamp;
@@ -283,13 +288,18 @@ async function pollLaunchDestination(focused){
     // records the click and redirects into Discord; that
     // redirect focuses this screen. Apply the click only on
     // that focus regain, never on the interval poll, so other
-    // members viewing the same circle are not hijacked.
-    if(focused&&CIRCLE){
+    // members viewing the same circle are not hijacked. The
+    // startup check is the mobile route: the tap on the
+    // guidance screen records the click, then the person
+    // presses the pinned Launch button, so the click predates
+    // this frame and no focus regain ever comes. The server
+    // only returns clicks from the last two minutes.
+    if((focused||startup)&&CIRCLE){
       const res=await launchApi(
         '/launch-destination/link-clicks',{guild_id:CIRCLE});
       if(res.ok){
         const c=(await res.json()).destination;
-        if(c&&(c.created_at||0)>=_launchBaseline-1){
+        if(c&&(c.created_at||0)>=_launchBaseline-180){
           const stamp=c.created_at+'|'+c.dest+'|'+c.guild_id;
           if(stamp!==_linkStamp){
             _linkStamp=stamp;
@@ -367,9 +377,27 @@ function activityLaunchUrl(){
     +(customId?'?custom_id='+encodeURIComponent(customId):'');
 }
 function showOpenInDiscord(detail){
-  const t=T[LANG], url=activityLaunchUrl();
+  const t=T[LANG];
+  const mobileBrowser=/Android|iPhone|iPad|iPod/i
+      .test(navigator.userAgent)
+    ||(navigator.maxTouchPoints>1
+       &&/Macintosh/.test(navigator.userAgent));
+  // Mobile Discord does not start the Activity from a
+  // discord.com/activities/<app> link: tapping it opens the
+  // bot DM and nothing happens (2026-12-30 esora report,
+  // after the tap-to-open fix below). A link to the pinned
+  // launch-button message does open the app at that message,
+  // and the button launches through an interaction, which
+  // works on mobile. The shared destination is not lost:
+  // the tap records the signed link click, and the freshly
+  // launched screen applies it at startup.
+  const launchMessage=(mobileBrowser&&AUTH
+    &&AUTH.launch_message_url)||'';
+  const url=launchMessage||activityLaunchUrl();
+  const hint=(launchMessage&&!detail)
+    ?t.openInDiscordHintMobile:(detail||t.openInDiscordHint);
   $('#app').innerHTML=`<div class="card"><h2>${esc(t.openInDiscord)}</h2>
-    <p class="muted">${esc(detail||t.openInDiscordHint)}</p>
+    <p class="muted">${esc(hint)}</p>
     <div class="tform-actions">
       ${url?`<a id="open-in-discord" class="btn-small primary" href="${esc(url)}">${esc(t.openInDiscord)}</a>`:''}
       <button type="button" onclick="location.reload()">${esc(t.retryLoad)}</button>
@@ -392,10 +420,6 @@ function showOpenInDiscord(detail){
   // start activity" (2026-12-30 esora report, after the
   // auto-redirect below landed). So on mobile, wait for the
   // tap on the button above instead of redirecting.
-  const mobileBrowser=/Android|iPhone|iPad|iPod/i
-      .test(navigator.userAgent)
-    ||(navigator.maxTouchPoints>1
-       &&/Macintosh/.test(navigator.userAgent));
   if(url&&!IN_DISCORD&&mobileBrowser){
     const link=document.getElementById('open-in-discord');
     if(link) link.addEventListener('click',()=>{recordLinkClick();});
@@ -601,7 +625,8 @@ function showCirclePicker(resolved){
         const heading=data.error==='circle_not_registered'
           ?T[LANG].setupRequired:T[LANG].loadFailed;
         $('#app').innerHTML=`<div class="card"><h2>${esc(heading)}</h2><p class="muted">${esc(detail)}</p><div class="tform-actions"><button type="button" onclick="location.reload()">${esc(T[LANG].activityRetry)}</button></div></div>`;
-      }else showOpenInDiscord(data.detail);
+      }else showOpenInDiscord(
+        data.error==='login_required'?null:data.detail);
       return;
     }
     if(!res.ok) throw new Error(res.status);
@@ -649,6 +674,14 @@ function showCirclePicker(resolved){
       }else render();
     })());
     await Promise.all(jobs);
+    // Fresh launch from the pinned button (the mobile route
+    // from a shared link): the button's custom_id names only
+    // the circle, so apply the destination recorded by the
+    // guidance-screen tap / button press before clearing the
+    // pending record below.
+    if(IN_DISCORD&&AUTH&&AUTH.authenticated
+       &&_launchDest&&!_launchDest.ticket&&!HASH_TICKET)
+      await pollLaunchDestination(false,true);
     if(IN_DISCORD&&_launchDest&&AUTH&&AUTH.authenticated)
       await consumeLaunchDestination(false);
   })();
