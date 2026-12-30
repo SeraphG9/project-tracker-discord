@@ -52,6 +52,19 @@ drive._release_lock(slug, "file1")
 # forced-release notice wording
 txt = drive._release_reason_text("admin_force", "管理者")
 check("release reason", "強制解除" in txt)
+# DM button re-press: applying the pending destination keeps
+# it, so pressing the same button again after closing opens
+# the same ticket (2026-12-30 user report).
+reminders._record_launch_destination(
+    "222222222222222222", slug, [{"dest": "ticket:7"}])
+_d1 = reminders.consume_launch_destination("222222222222222222", True)
+_d2 = reminders.consume_launch_destination("222222222222222222", True)
+check("launch destination re-press",
+      _d1 and _d2 and _d1["dest"] == _d2["dest"] == "ticket:7")
+reminders.consume_launch_destination("222222222222222222", False)
+check("launch destination cleared when known",
+      reminders.consume_launch_destination(
+          "222222222222222222", True) is None)
 # DM due items empty for fresh circle
 items = reminders._dm_due_items(slug, 0)
 check("dm due empty", isinstance(items, (list, dict)))

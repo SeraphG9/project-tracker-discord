@@ -91,11 +91,19 @@ def record_pressed_destination(discord_id, guild_id, dest, now=None):
 LAUNCH_DESTINATION_TTL = 30 * 86400
 
 def consume_launch_destination(discord_id, apply):
-    """Take (and always clear) the pending DM destination for a
-    person. apply=True only for a launch from a DM context with
-    no destination in the launch custom_id; a launch that
-    already knows its destination just clears the pending one
-    so it cannot hijack a later launch."""
+    """Pending DM destination for a person. apply=True only for
+    a launch from a DM context with no destination in the
+    launch custom_id; a launch that already knows its
+    destination just clears the pending one so it cannot
+    hijack a later launch.
+
+    Applying does NOT delete the record (2026-12-30 user
+    report): the same DM button pressed again after closing
+    the Activity must open the same ticket again, and Discord
+    still does not hand over the custom_id, so a deleted
+    record left the second press with no circle and no ticket.
+    The record is replaced by the next DM / recorded press and
+    expires after LAUNCH_DESTINATION_TTL."""
     uid = canonical_id(discord_id or "")
     if not uid:
         return None
@@ -103,17 +111,15 @@ def consume_launch_destination(discord_id, apply):
     row = con.execute(
         "SELECT circle,dest,created_at FROM launch_destinations"
         " WHERE discord_id=?", (uid,)).fetchone()
-    if row is not None:
+    expired = row is not None and (
+        int(time.time()) - int(row["created_at"] or 0)
+        > LAUNCH_DESTINATION_TTL or row["circle"] not in CIRCLES)
+    if row is not None and (not apply or expired):
         con.execute("DELETE FROM launch_destinations"
                     " WHERE discord_id=?", (uid,))
         con.commit()
     con.close()
-    if not apply or row is None:
-        return None
-    if int(time.time()) - int(row["created_at"] or 0) \
-            > LAUNCH_DESTINATION_TTL:
-        return None
-    if row["circle"] not in CIRCLES:
+    if not apply or row is None or expired:
         return None
     # dest holds a JSON list of destinations (DM order); rows
     # written before 2026-12-29 hold one plain destination.
@@ -137,9 +143,8 @@ def resolve_launch_candidates(discord_id):
 
     Discord does not hand the pressed button's custom_id to the
     Activity, and the pending destination recorded at DM send
-    time is consumed by the first launch (or expires), so a
-    button in an older DM -- pressed again, or after another
-    launch consumed the record -- arrived with no circle and
+    time has expired or been replaced by a newer DM, so a
+    button in an older DM arrived with no circle and
     no ticket at all (2026-12-29 user report, build
     202612290910: 「サークルを指定してください」 dead end).
     The dm_reminders log still knows what was sent to this
