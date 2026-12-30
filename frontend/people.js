@@ -261,11 +261,14 @@ function showExternalLinkFallback(url,detail){
   const d=$('#confirmDlg'), t=T[LANG];
   d.innerHTML=`<p class="confirm-msg">${esc(t.externalOpenFailed)}</p>
     ${detail?`<p class="muted">${esc(detail)}</p>`:''}
+    <p><a class="confirm-link" target="_blank" rel="noopener">${esc(t.openInBrowser||t.copyLink)}</a></p>
     <label>${esc(t.copyLink)}<input class="confirm-field" readonly></label>
     <div class="tform-actions">
       <button type="button" class="confirm-copy">${esc(t.copyLink)}</button>
       <button type="button" class="confirm-ok primary">${esc(t.close)}</button>
     </div>`;
+  const link=d.querySelector('.confirm-link');
+  if(link)link.href=url;
   const input=d.querySelector('input');
   input.value=url;
   d.querySelector('.confirm-copy').onclick=ev=>
@@ -290,7 +293,13 @@ function showExternalLinkFallback(url,detail){
 // the person is never stuck (2026-12-29 user report).
 async function openExternal(url){
   if(!IN_DISCORD){
-    window.open(url,'_blank','noopener');
+    // Anchor click, not window.open: the signed URL arrives
+    // after an awaited fetch, and popup blockers drop a
+    // window.open that late (desktop and mobile alike). An
+    // attachment response downloads without navigating away.
+    const a=document.createElement('a');
+    a.href=url;a.rel='noopener';
+    document.body.appendChild(a);a.click();a.remove();
     return true;
   }
   try{

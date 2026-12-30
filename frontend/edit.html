@@ -58,6 +58,7 @@ dialog input{width:100%;font:inherit;padding:6px;margin:6px 0}
 </main>
 <dialog id="confirmDlg"><p id="confirmMsg"></p>
 <p id="confirmDetail" class="meta"></p>
+<p><a id="confirmLink" target="_blank" rel="noopener" hidden></a></p>
 <input id="confirmInput" readonly hidden>
 <div><button id="confirmOk"></button>
 <button id="confirmCancel" class="secondary"></button></div></dialog>
@@ -157,7 +158,7 @@ syncing:'Driveへ反映しています…',synced:'Driveへ反映しました',
 conflict:'Drive側が先に変更されています。上書きして反映しますか？',
 overwrite:'上書きして反映',end:'完了（チェックイン）',ended:'チェックインしました。元のフォルダへ戻ります。',confirmCheckin:'編集を完了しますか？一時コピーを削除し、ロックを解除します。',confirmCheckinUnreflected:'未反映の変更があります。反映してから編集を完了しますか？',cancel:'キャンセル（編集をやめる）',confirmCancel:'編集をやめて、チェックアウトを解除しますか？未反映の変更はDriveへ送られません。反映済みの変更は残ります。',cancelled:'編集をキャンセルしました。元のフォルダへ戻ります。',cancelFailed:'キャンセルできませんでした。チェックアウトはそのままです。',deletedCopy:'端末の一時コピーを削除しました。',sessionLost:'監視が終了しました。端末のファイルはそのまま残っています。ファイルから差し替えれば変更を適用出来ます。先に別の編集を適用している人がいる場合、その人の編集は消えてしまうため変更した人がいないか、事前に確認してください。再開する場合は、Activityからチェックアウトし直します。',checkinFailed:'チェックインできませんでした。反映できていない変更があるため、ロックはそのままです。',
 noFsa:'ダウンロードしたファイルを下の欄へ一度ドロップすると、そのファイルを監視します。アプリで保存するたびに、Driveへ反映されます。ドロップできない場合は、保存後にファイルを入れて反映してください（何度でも反映できます）。',
-download:'ダウンロード',downloadOpened:'ブラウザでダウンロードを開始しました。端末のダウンロードフォルダにあるファイルを、下の欄へ一度ドロップします。',zipOpened:'ブラウザで編集ページを開きました。そちらでZIPをダウンロードし、展開したフォルダをこの画面へ一度ドロップします。',externalFailed:'ブラウザを自動で開けませんでした。下のリンクをコピーして開いてください。',copyLink:'リンクをコピー',close:'閉じる',ok:'はい',backLabel:'戻る',drop:'編集したファイルをここへドロップ、またはクリックして選択',
+download:'ダウンロード',downloadOpened:'ブラウザでダウンロードを開始しました。端末のダウンロードフォルダにあるファイルを、下の欄へ一度ドロップします。',zipOpened:'ブラウザで編集ページを開きました。そちらでZIPをダウンロードし、展開したフォルダをこの画面へ一度ドロップします。',externalFailed:'ブラウザを自動で開けませんでした。下のリンクから開いてください。',openInBrowser:'ブラウザで開く',copyLink:'リンクをコピー',downloadSaved:'ダウンロードしました。端末のダウンロードフォルダにあるファイルを、下の欄へ一度ドロップします。',zipSaved:'ZIPをダウンロードしました。端末のダウンロードフォルダで展開し、フォルダを下の欄へ一度ドロップします。',close:'閉じる',ok:'はい',backLabel:'戻る',drop:'編集したファイルをここへドロップ、またはクリックして選択',
 reflect:'選んだファイルをDriveへ反映',failed:'失敗しました',serverError:'サーバー側でエラーが起きました。もう一度お試しください。',networkError:'通信に失敗しました。もう一度お試しください。',
 expires:'セッション期限',keepOpen:'編集が終わるまで、このページを開いたままにしてください。閉じてもチェックアウトは残りますが、自動反映は止まります。再開やチェックインはファイル一覧からできます。',
 direct:'直接送信',relay:'中継送信',
@@ -177,7 +178,7 @@ syncing:'Reflecting to Drive…',synced:'Reflected to Drive',
 conflict:'The Drive file changed first. Overwrite it?',
 overwrite:'Overwrite and Reflect',end:'Finish (Check In)',ended:'Checked in. Taking you back to the original folder.',confirmCheckin:'Finish editing? The temporary copy is deleted and the lock released.',confirmCheckinUnreflected:'Some changes are not reflected yet. Reflect them and finish editing?',cancel:'Cancel (Stop Editing)',confirmCancel:'Stop editing and release the checkout? Unreflected changes will not be sent to Drive. Changes already reflected stay.',cancelled:'Editing cancelled. Taking you back to the original folder.',cancelFailed:'Could not cancel; the checkout stays.',deletedCopy:'Deleted the temporary copy on this device.',sessionLost:'Watching has ended. The file on this device stays as-is. You can apply your changes by replacing it from that file. If someone else has already applied a different edit, their edit will be lost, so please check beforehand whether anyone has made changes. To resume, check it out again from the Activity.',checkinFailed:'Could not check in: some changes are not reflected yet, so the lock stays.',
 noFsa:'Drop the downloaded file below once to watch it; every save in your app then reflects to Drive. If dropping is unavailable, drop the saved file to reflect it (as many times as you like).',
-download:'Download',downloadOpened:'Download started in your browser. Drop the file from your downloads folder below once.',zipOpened:'Opened the edit page in your browser. Download the ZIP there, extract it, and drop the folder here once.',externalFailed:'Could not open the browser automatically. Copy the link below and open it.',copyLink:'Copy Link',close:'Close',ok:'Yes',backLabel:'Back',drop:'Drop the edited file here, or click to choose it',
+download:'Download',downloadOpened:'Download started in your browser. Drop the file from your downloads folder below once.',zipOpened:'Opened the edit page in your browser. Download the ZIP there, extract it, and drop the folder here once.',externalFailed:'Could not open the browser automatically. Open it from the link below.',openInBrowser:'Open in Browser',copyLink:'Copy Link',downloadSaved:'Downloaded. Drop the file from your downloads folder below once.',zipSaved:'ZIP downloaded. Extract it in your downloads folder and drop the folder below once.',close:'Close',ok:'Yes',backLabel:'Back',drop:'Drop the edited file here, or click to choose it',
 reflect:'Reflect the Chosen File to Drive',failed:'Failed',serverError:'Something went wrong on the server. Please try again.',networkError:'The connection failed. Please try again.',
 expires:'Session expires',keepOpen:'Keep this page open until you finish editing. Closing it keeps the checkout (automatic reflection stops); resume or check in from the file list.',
 direct:'direct',relay:'relayed',
@@ -204,6 +205,7 @@ function showConfirm(message,okLabel){
     $('confirmMsg').textContent=message;
     $('confirmDetail').textContent='';
     $('confirmInput').hidden=true;
+    $('confirmLink').hidden=true;
     const ok=$('confirmOk'),cancel=$('confirmCancel');
     ok.textContent=okLabel||T.ok;cancel.textContent=T.backLabel;
     const done=v=>{d.close();resolve(v);};
@@ -217,6 +219,8 @@ function showLinkFallback(url,detail){
   const d=$('confirmDlg');
   $('confirmMsg').textContent=T.externalFailed;
   $('confirmDetail').textContent=detail||'';
+  const link=$('confirmLink');
+  link.href=url;link.textContent=T.openInBrowser;link.hidden=false;
   const input=$('confirmInput');
   input.hidden=false;input.value=url;
   const ok=$('confirmOk'),cancel=$('confirmCancel');
@@ -271,15 +275,30 @@ function ensureSdk(){
 }
 if(IN_DISCORD)ensureSdk().catch(()=>{});
 async function openExternal(url){
-  if(!IN_DISCORD){window.open(url,'_blank','noopener');return true;}
+  if(!IN_DISCORD){
+    // Attachment anchor click: window.open after an awaited
+    // fetch is popup-blocked on desktop and mobile browsers.
+    const a=document.createElement('a');
+    a.href=url;a.rel='noopener';
+    document.body.appendChild(a);a.click();a.remove();
+    return true;
+  }
   try{
     const sdk=await ensureSdk();
     if(!sdk||!sdk.commands||!sdk.commands.openExternalLink)
       throw new Error('openExternalLink unavailable');
+    // If the handshake answered, the person may be reading
+    // Discord's confirmation modal: wait for it. If it never
+    // answered, the command likely never reaches the client,
+    // so fail to the link fallback instead of hanging.
+    const ready=await Promise.race([
+      sdk.ready().then(()=>true,()=>false),
+      new Promise(r=>setTimeout(()=>r(false),6000))]);
     const result=await Promise.race([
       sdk.commands.openExternalLink({url}),
       new Promise((_,rej)=>setTimeout(
-        ()=>rej(new Error('openExternalLink timeout')),120000))]);
+        ()=>rej(new Error('openExternalLink timeout')),
+        ready?120000:15000))]);
     if(result&&result.opened===false)
       throw new Error('openExternalLink declined');
     return true;
@@ -975,7 +994,7 @@ function initFolder(){
             +'&lang='+encodeURIComponent(LANG)
             +'&return_path='+encodeURIComponent(JSON.stringify(RETURN_PATH));
           if(await openExternal(url))log(T.zipOpened);
-        }else await downloadFolderZip();
+        }else{await downloadFolderZip();log(T.zipSaved);}
       }catch(e){logFailure(e);}
       btn.disabled=false;
     };
@@ -1085,7 +1104,8 @@ async function init(){
         if(IN_DISCORD){
           const data=await api('edit-download-link');
           if(await openExternal(data.url))log(T.downloadOpened);
-        }else saveBlob(await fetchBlob(),INFO.name);
+        }else{saveBlob(await fetchBlob(),INFO.name);
+          log(T.downloadSaved);}
       }catch(e){logFailure(e);}
       btn.disabled=false;
     };

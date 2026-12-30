@@ -608,8 +608,11 @@ async function editDriveFolderOnDevice(el){
 async function downloadDriveFile(id){
   const data=await apiPost('/api/files/open-link',
     {file_id:id,download:true});
-  if(IN_DISCORD) await openExternal(data.url);
-  else window.open(data.url,'_blank','noopener');
+  // Activity: SDK hands the signed URL to the device browser.
+  // Browser: attachment anchor click (popup-safe). Either way
+  // the file lands in the device downloads folder; say so.
+  if(await openExternal(data.url))
+    await showMessage(T[LANG].downloadStarted);
 }
 function openDriveFile(event,link,forceEdit){
   event.preventDefault();

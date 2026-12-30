@@ -61,12 +61,25 @@ window.addEventListener('hashchange',()=>{
 });
 if(!document.querySelector('#app .skel'))$('#app').textContent=T[LANG].loading;
 $('#langLabel').textContent=LANG==='ja'?'English':'日本語';
+// Launch-destination calls need the authenticated person.
+// If the session is not established yet (first DM launch, or
+// /auth/me itself failed), authenticate once and retry instead
+// of giving up with an empty picker (2026-12-30: existing DM
+// buttons opened nothing).
+async function launchApi(path,body){
+  const call=()=>fetch(API_BASE+path,
+    {method:'POST',credentials:'include',
+     headers:{'Content-Type':'application/json'},
+     body:JSON.stringify(body||{})});
+  let res=await call();
+  if(res.status===401&&IN_DISCORD&&await activityAuth())
+    res=await call();
+  return res;
+}
 async function consumeLaunchDestination(apply){
   try{
-    const res=await fetch(API_BASE+'/launch-destination/consume',
-      {method:'POST',credentials:'include',
-       headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({apply:!!apply})});
+    const res=await launchApi('/launch-destination/consume',
+      {apply:!!apply});
     if(!res.ok) return null;
     return (await res.json()).destination||null;
   }catch(e){return null;}
@@ -78,9 +91,7 @@ async function consumeLaunchDestination(apply){
 // (2026-12-29 user report).
 async function resolveLaunchChoices(){
   try{
-    const res=await fetch(API_BASE+'/launch-destination/resolve',
-      {method:'POST',credentials:'include',
-       headers:{'Content-Type':'application/json'},body:'{}'});
+    const res=await launchApi('/launch-destination/resolve',{});
     if(res.ok) return await res.json();
   }catch(e){}
   try{
@@ -94,6 +105,15 @@ async function resolveLaunchChoices(){
 function openLaunchChoice(guildId,dest){
   const u=new URL(location.href);
   u.searchParams.set('circle',guildId);
+  // Mark this as the person's explicit pick and drop the
+  // launch parameters: the reloaded page still has no
+  // guild_id, so without the mark startup treated it as a
+  // fresh DM launch, consumed/resolved again, and showed
+  // the picker again instead of the chosen ticket
+  // (2026-12-30: existing DM buttons could not be opened).
+  u.searchParams.set('launch_choice','1');
+  u.searchParams.delete('custom_id');
+  u.searchParams.delete('guild_id');
   const m=/^ticket:(\d+)$/.exec(dest||'');
   u.hash=m?'team/board/ticket/'+m[1]
     :'team/'+(dest==='waiting'?'waiting'
@@ -149,37 +169,66 @@ function showCirclePicker(resolved){
   // on its ticket and its circle (2026-12-29: this used to run
   // only when no circle was known at all, and a stale hash or
   // a multi-item DM lost the ticket).
-  if(IN_DISCORD&&!_launchDest&&!_digits(params.get('guild_id'))){
+  const dmLaunch=IN_DISCORD&&!_launchDest
+    &&!_digits(params.get('guild_id'))
+    &&!params.get('launch_choice');
+  if(dmLaunch){
     try{
       const res=await fetch(API_BASE+'/auth/me',
         {credentials:'include'});
       if(res.ok) AUTH=await res.json();
     }catch(e){}
-    if(AUTH&&AUTH.client_id&&!AUTH.authenticated)
-      await activityAuth();
-    if(AUTH&&AUTH.authenticated){
-      const dest=await consumeLaunchDestination(true);
-      if(dest&&_digits(dest.guild_id)
-         &&(!circle||circle===dest.guild_id)){
-        circle=dest.guild_id;CIRCLE=circle;
-        NO_WAITING=noWaitingFor(CIRCLE);
-        const dests=(dest.dests&&dest.dests.length)
-          ?dest.dests:[dest.dest];
-        if(dests.length>1){
-          SCOPE='team';PAGE='board';HASH_TICKET=null;
-          _pendingDestChoices=dests;
-        }else{
-          const m=/^(waiting|timeline|board|ticket:(\d+))$/
-            .exec(dests[0]||'');
-          if(m){
-            SCOPE='team';
-            PAGE=m[1]==='waiting'?'waiting'
-              :m[1]==='timeline'?'timeline':'board';
-            HASH_TICKET=m[2]?Number(m[2]):null;
-            HASH_COMMENT=null;
-          }
+    // Authenticate even when /auth/me failed or carried no
+    // client_id: the configured ID is enough to start, and
+    // without a session the destination calls below 401.
+    if(!AUTH||!AUTH.authenticated) await activityAuth();
+    const dest=await consumeLaunchDestination(true);
+    if(dest&&_digits(dest.guild_id)){
+      // The recorded destination is fresher than any circle
+      // a relaunched frame still carries in its URL, so it
+      // wins even when they differ.
+      circle=dest.guild_id;CIRCLE=circle;
+      NO_WAITING=noWaitingFor(CIRCLE);
+      const dests=(dest.dests&&dest.dests.length)
+        ?dest.dests:[dest.dest];
+      if(dests.length>1){
+        SCOPE='team';PAGE='board';HASH_TICKET=null;
+        _pendingDestChoices=dests;
+      }else{
+        const m=/^(waiting|timeline|board|ticket:(\d+))$/
+          .exec(dests[0]||'');
+        if(m){
+          SCOPE='team';
+          PAGE=m[1]==='waiting'?'waiting'
+            :m[1]==='timeline'?'timeline':'board';
+          HASH_TICKET=m[2]?Number(m[2]):null;
+          HASH_COMMENT=null;
         }
       }
+    }else{
+      // No pending destination: an existing DM button whose
+      // record was already consumed/deleted before records
+      // were kept (2026-12-30 user report). Rebuild choices
+      // from this person's reminder history right here --
+      // also when a stale circle is on the URL, which used
+      // to skip the picker and land on the board with no
+      // ticket open.
+      const resolved=await resolveLaunchChoices();
+      const choices=resolved.choices||[];
+      if(choices.length===1){
+        circle=choices[0].guild_id;CIRCLE=circle;
+        NO_WAITING=noWaitingFor(CIRCLE);
+        const m=/^ticket:(\d+)$/.exec(choices[0].dest||'');
+        SCOPE='team';
+        PAGE=choices[0].dest==='waiting'?'waiting'
+          :choices[0].dest==='timeline'?'timeline':'board';
+        HASH_TICKET=m?Number(m[1]):null;HASH_COMMENT=null;
+      }else if(choices.length>1||!circle){
+        showCirclePicker(resolved);
+        return;
+      }
+      // No choices and a known circle: fall through to the
+      // board as before.
     }
   }
   if(!circle&&IN_DISCORD){

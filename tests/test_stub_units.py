@@ -65,6 +65,18 @@ reminders.consume_launch_destination("222222222222222222", False)
 check("launch destination cleared when known",
       reminders.consume_launch_destination(
           "222222222222222222", True) is None)
+# Existing DM button whose pending record was consumed and
+# deleted before records were kept: choices rebuild from the
+# reminder history (2026-12-30 user report).
+code, res = app.ticket_create(slug, {"title": "既存ボタン対象", "project_id": "main", "start_date": "2026-12-29", "end_date": "2026-12-31"})
+_tid2 = res["ticket"]["id"]
+reminders._log_dm(slug, [{"kind": "deadline",
+                          "ref": f"{_tid2}:333333333333333333"}],
+                  "333333333333333333", True, "")
+_choices = reminders.resolve_launch_candidates(
+    "333333333333333333")["choices"]
+check("launch choices from history",
+      any(c["dest"] == f"ticket:{_tid2}" for c in _choices))
 # DM due items empty for fresh circle
 items = reminders._dm_due_items(slug, 0)
 check("dm due empty", isinstance(items, (list, dict)))
@@ -215,6 +227,36 @@ check("edit pickers excluded in Activity",
       "const hasFsa=typeof window.showSaveFilePicker" not in _edit_html
       and "const hasDir=typeof window.showDirectoryPicker"
       not in _edit_html)
+
+# Existing-button startup: explicit picker choice is marked
+# so the reload does not re-enter DM-launch resolution and
+# show the picker again; no pending record falls back to
+# history choices even with a stale circle on the URL.
+_main_js = open(os.path.join(os.path.dirname(__file__), "..",
+                             "frontend", "main.js"),
+                encoding="utf-8").read()
+_people_js = open(os.path.join(os.path.dirname(__file__), "..",
+                               "frontend", "people.js"),
+                  encoding="utf-8").read()
+for _needle in ("u.searchParams.set('launch_choice','1')",
+                "!params.get('launch_choice')",
+                "const resolved=await resolveLaunchChoices();",
+                "launchApi('/launch-destination/resolve',{})"):
+    check("launch startup wiring: " + _needle[:40],
+          _needle in _main_js)
+# Downloads on every route: Activity via SDK, plain browser
+# via attachment anchor (window.open after an awaited fetch
+# is popup-blocked), and where the file lands is stated.
+check("browser download anchor, no popup",
+      _people_js.count("window.open(url,'_blank','noopener')") == 1
+      and _edit_html.count("window.open(url,'_blank','noopener')") == 1
+      and "a.href=url;a.rel='noopener';" in _people_js
+      and "a.href=url;a.rel='noopener';" in _edit_html)
+check("download destination stated",
+      "downloadStarted" in _files_js
+      and "downloadSaved" in _edit_html
+      and "zipSaved" in _edit_html
+      and "confirmLink" in _edit_html)
 
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
