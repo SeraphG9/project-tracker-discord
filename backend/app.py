@@ -63,7 +63,8 @@ def _route_auth(method, path, query, headers, body, cors, auth, circle_of):
         return 200, cors, dashboard_mod.circles_payload(auth)
 
 def _route_launch(method, path, query, headers, body, cors, auth, circle_of):
-    if path.endswith("/launch-destination/record") and method == "POST":
+    if path.endswith(("/launch-destination/record",
+                     "/interactions/launch-record")) and method == "POST":
         # The Cloudflare Worker (production Interactions
         # endpoint) forwards a DM button press here so the exact
         # destination is recorded at press time. Shared-secret
@@ -928,7 +929,9 @@ def handle(method, path, query, headers, body=b""):
             and not setup_mod.origin_allowed(origin) \
             and not path.endswith(("/interactions",
                                    "/setup/interaction",
-                                   "/launch-destination/record")):
+                                   "/interactions/setup",
+                                   "/launch-destination/record",
+                                   "/interactions/launch-record")):
         # A cross-site form/fetch from a non-allowlisted origin
         # must not ride a member's session cookie, whatever the
         # CORS configuration says (2026-12-29 security review).
@@ -936,7 +939,8 @@ def handle(method, path, query, headers, body=b""):
         # token header instead of the cookie, so they are exempt
         # (a cross-site simple request cannot set that header).
         return 403, cors, {"error": "origin_not_allowed"}
-    if path.endswith("/setup/interaction") and method == "POST":
+    if path.endswith(("/setup/interaction",
+                      "/interactions/setup")) and method == "POST":
         # The Worker forwards the raw signed setup slash-command
         # interaction; signature verified again in setup_interaction.
         code, obj = setup_mod.setup_interaction(headers, body)

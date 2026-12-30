@@ -63,6 +63,12 @@ function json(obj, status = 200) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/interactions/setup") ||
+        url.pathname.endsWith("/interactions/launch-record")) {
+      // Our own origin-forward subrequest came back here instead
+      // of reaching the origin; fail fast instead of looping.
+      return json({ error: "origin unreachable" }, 502);
+    }
     if (!url.pathname.endsWith("/interactions")) {
       return json({ error: "not found" }, 404);
     }
@@ -134,7 +140,7 @@ export default {
         try {
           const res = await fetch(
             "https://example.com/api/project-tracker" +
-              "/setup/interaction",
+              "/interactions/setup",
             { method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -199,7 +205,7 @@ export default {
         if (user.id) {
           ctx.waitUntil(fetch(
             "https://example.com/api/project-tracker" +
-              "/launch-destination/record",
+              "/interactions/launch-record",
             { method: "POST",
               headers: { "Content-Type": "application/json",
                 "x-launch-record-secret": env.LAUNCH_RECORD_SECRET },
