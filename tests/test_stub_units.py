@@ -190,13 +190,14 @@ for _needle in ("const hasFsa=!IN_DISCORD\n    &&typeof window.showSaveFilePicke
                 "dropWatch:'Watching started"):
     check("edit drop-watch wiring: " + _needle[:40],
           _needle in _edit_html)
-# edit page download: no external browser from the Activity
-# (2026-12-30 user instruction); the window navigates
-# straight to the signed attachment URL / ZIP blob.
-check("edit download in-window navigation",
-      "location.href=data.url;" in _edit_html
-      and "openExternalLink" not in _edit_html
-      and "DiscordSDK" not in _edit_html)
+# edit page download: in-window navigation to the signed
+# attachment URL blanked the edit page without downloading
+# (2026-12-30 user report), so the Activity hands the URL to
+# the device browser via the SDK and says where it lands.
+check("edit download via sdk, no in-window navigation",
+      "location.href=data.url;" not in _edit_html
+      and "sdk.commands.openExternalLink({url})" in _edit_html
+      and "ダウンロードフォルダ" in _edit_html)
 check("edit pickers excluded in Activity",
       "const hasFsa=typeof window.showSaveFilePicker" not in _edit_html
       and "const hasDir=typeof window.showDirectoryPicker"
