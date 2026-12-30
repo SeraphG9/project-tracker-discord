@@ -680,5 +680,53 @@ check("timeline sticky paint stays in its row",
       and ".g-row{display:grid" in _index_html
       and "min-height:32px" in _index_html)
 
+# Server invite link: bot-created, 7-day expiry, unlimited
+# uses, refreshed before lapse with the old code deleted;
+# manual link is only a fallback (2026-12-30).
+import time as _time
+_calls = []
+def _fake_post(path, payload=None, file=None):
+    _calls.append(("POST", path, payload))
+    return 200, {"code": "newcode%d" % len(_calls)}
+def _fake_req(method, path, payload=None, file=None):
+    _calls.append((method, path, payload))
+    return 200, {}
+discussions._discord_bot_post = _fake_post
+discussions._discord_bot_request = _fake_req
+discussions._invite_channel_candidates = lambda c: ["999"]
+discussions._set_setting(slug, "invite_auto", json.dumps(
+    {"code": "oldcode", "channel_id": "999",
+     "expires_at": int(_time.time()) + 3600}))
+discussions._set_setting(slug, "invite_attempt_at", "0")
+_url = discussions.refresh_invite(slug)
+check("invite refreshed before expiry",
+      _url.startswith("https://discord.gg/newcode"))
+check("invite is 7 days, unlimited uses",
+      _calls[0][2] == {"max_age": 7 * 24 * 3600, "max_uses": 0,
+                       "unique": True})
+check("old invite deleted at refresh",
+      ("DELETE", "/invites/oldcode", None) in _calls)
+_n = len(_calls)
+check("fresh invite not recreated",
+      discussions.refresh_invite(slug) == _url
+      and len(_calls) == _n)
+check("dashboard carries invite_url",
+      app.dashboard(slug, None, fast=True)["invite_url"] == _url)
+_code, _res = discussions.set_invite_url(
+    slug, {"invite_url": "https://example.com/x"})
+check("manual invite validated", _code == 400)
+_code, _res = discussions.set_invite_url(
+    slug, {"invite_url": "https://discord.gg/manual1"})
+check("manual invite stored as fallback",
+      _code == 200
+      and _res["invite_setting"]["manual_url"]
+      == "https://discord.gg/manual1"
+      and discussions.invite_url(slug) == _url)
+check("header invite box present",
+      'id="inviteBox"' in _index_html
+      and "function renderInvite" in _board_js
+      and "copyInvite" in _board_js)
+
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

@@ -143,8 +143,13 @@ def _dashboard_body(circle, auth, sync):
             "drive_setting": drive_mod.drive_setting_payload(circle),
             "dm_reminder_setting": reminders_mod.dm_reminder_setting_payload(circle),
             "bnder_setting": {"configured": bool(members_mod.bnder_api_key(circle))},
-            "identity_links": discussions_mod.identity_payload(circle)}
+            "identity_links": discussions_mod.identity_payload(circle),
+            "invite_setting": discussions_mod.invite_setting_payload(circle)}
            if auth_info.get("is_admin") else {}),
+        # Server invite link for the header copy box (members
+        # only, like the rest of this payload). Cache/manual
+        # only; refresh_invite runs on the background refresh.
+        "invite_url": discussions_mod.invite_url(circle),
         "auth": auth_info,
         "files": drive_mod.files_payload(circle),
         "logo": drive_mod.logo_payload(circle),

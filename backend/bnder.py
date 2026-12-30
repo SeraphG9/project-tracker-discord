@@ -456,7 +456,8 @@ def refresh_all(circle, force=False):
                lambda: discussions_mod.guild_role_names(circle),
                lambda: discussions_mod.guild_role_list(circle),
                lambda: discussions_mod.guild_owner_id(circle),
-               lambda: members_mod.member_roster(circle)):
+               lambda: members_mod.member_roster(circle),
+               lambda: discussions_mod.refresh_invite(circle)):
         try:
             fn()
         except Exception:

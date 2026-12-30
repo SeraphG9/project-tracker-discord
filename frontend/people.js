@@ -1244,6 +1244,13 @@ function pageAdmin(){
         +(DATA.logo?`<p><img class="circle-logo" style="height:48px;max-width:240px;object-fit:contain" src="${esc(API_BASE+'/api/logo?circle='+encodeURIComponent(CIRCLE)+'&v='+encodeURIComponent(DATA.logo.updated_at))}" alt=""></p>`
                    :`<p class="sub">${t.adminUnset}</p>`)
         +btn('openLogoSetting()',t.logoSetting))
+    +(DATA.invite_setting?section(t.inviteSetting,
+        `<p class="sub">${DATA.invite_setting.auto_url
+          ?t.inviteAuto+': '+esc(DATA.invite_setting.auto_url)
+          :(DATA.invite_setting.manual_url
+            ?t.inviteManual+': '+esc(DATA.invite_setting.manual_url)
+            :t.adminUnset)}</p>`
+        +btn('openInviteSetting()',t.inviteSetting)):'')
     +(ds?section(t.driveSetting,
         `<p class="sub">${t.driveRoot}: ${esc(ds.root_id||t.adminUnset)}</p>`
         +`<p class="sub">${t.kbUrl}: ${esc(ds.knowledge_base_url||t.adminUnset)}</p>`
@@ -1425,6 +1432,34 @@ function openDriveSetting(){
       FILE_PATH=[];FILES_DATA=null;FILES_ERROR='';
       if(SCOPE==='files') SCOPE='team';
       closeDetail(true); await reloadData();
+    }catch(e){out.textContent=t.failed+': '+e.message;}
+  };
+}
+
+// Server invite link fallback (admin only): normally the bot
+// creates a 7-day invite and refreshes it automatically; this
+// manual link is only for servers where the bot lacks the
+// Create Invite permission.
+function openInviteSetting(){
+  const t=T[LANG], s=DATA.invite_setting||{};
+  openModal(`<div class="detail-head"><h2>${t.inviteSetting}</h2></div>
+  <form id="inviteForm" class="tform" novalidate>
+    ${noteHtml(t.inviteShort,t.inviteNote)}
+    <p class="sub">${s.auto_url?t.inviteAuto+': '+esc(s.auto_url):t.adminUnset}</p>
+    <ol class="form-steps">
+    <li><label><span>${t.inviteUrlLabel}</span><input name="invite_url" value="${esc(s.manual_url||'')}" placeholder="https://discord.gg/…"></label></li>
+    <li><div class="tform-actions"><button type="submit" class="primary">${t.savePlain}</button>
+      <button type="button" onclick="closeDetail()">${t.close}</button></div></li>
+    </ol>
+    <p id="inviteResult" class="muted"></p>
+  </form>`);
+  $('#inviteForm').onsubmit=async ev=>{
+    ev.preventDefault();
+    const out=$('#inviteResult'), f=ev.target;
+    try{
+      await apiPost('/api/settings/invite',{
+        invite_url:f.invite_url.value.trim()});
+      closeDetail(true); await reloadData(); backgroundRefresh(true);
     }catch(e){out.textContent=t.failed+': '+e.message;}
   };
 }

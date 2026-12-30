@@ -515,6 +515,31 @@ def _route_files(method, path, query, headers, body, cors, auth, circle_of):
         code, obj = drive_mod.set_logo(
             c, payload, canonical_id((auth or {}).get("uid") or "") or None)
         return code, cors, obj
+    # Server invite link fallback (admin only): the header copy
+    # box normally shows a bot-created 7-day invite refreshed
+    # automatically; this manual link covers servers where the
+    # bot lacks Create Instant Invite.
+    if path.endswith("/settings/invite") and method == "POST":
+        c = circle_of()
+        if not c:
+            return 403, cors, {"error": "circle not accessible"}
+        payload_auth = auth_mod.auth_payload(auth, c)
+        if not payload_auth.get("authenticated"):
+            return 401, cors, {"error": "login_required",
+                               "detail": "Discordログインが必要です。"}
+        if not payload_auth.get("is_admin"):
+            return 403, cors, {
+                "error": "admin_required",
+                "detail": ("招待リンクの設定は管理者ロールを持つ人とサーバー管理者だけが変更できます。"
+                           if payload_auth.get("admin_role_configured")
+                           else "管理者ロールが無いため、招待リンクの設定はサーバー管理者だけが変更できます。")}
+        try:
+            payload = json.loads(body or b"{}")
+        except ValueError:
+            payload = {}
+        code, obj = discussions_mod.set_invite_url(
+            c, payload, canonical_id((auth or {}).get("uid") or "") or None)
+        return code, cors, obj
     # Shared-drive files: circle members only (Discord Activity
     # auto-auth; no Google login). Fully login-free write/delete
     # on this public URL would expose production files to anyone.
@@ -924,7 +949,7 @@ ROUTES = [
     ('/debug/*', _route_debug),
     ('/dashboard, /bnder/sync, /refresh', _route_dashboard),
     ('/waiting/*, /settings/*, /sections*, /members/*, /projects*, /milestones*', _route_work),
-    ('/settings/drive, /logo, /settings/logo, /files*', _route_files),
+    ('/settings/drive, /logo, /settings/logo, /settings/invite, /files*', _route_files),
     ('/settings/identity-link, /discussions/*', _route_discussions),
     ('/tickets* (incl. comments)', _route_tickets),
     ('/', _route_root),

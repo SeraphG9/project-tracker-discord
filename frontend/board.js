@@ -447,12 +447,46 @@ function pushNav(){
   NAV_STACK.push(cur); if(NAV_STACK.length>50) NAV_STACK.shift();
   updateNavBtns();
 }
+
+// Server invite link in the header (right of Reload): a
+// read-only field plus a copy button. The link itself comes
+// from the dashboard payload (bot-created, 7-day expiry,
+// refreshed server-side; or an admin's manual fallback).
+// Hidden entirely when the server has no invite link.
+function renderInvite(){
+  const box=document.querySelector('#inviteBox');
+  if(!box) return;
+  const url=(typeof DATA!=='undefined'&&DATA&&DATA.invite_url)||'';
+  if(!url){box.innerHTML='';return;}
+  const t=T[LANG];
+  const cur=box.querySelector('input');
+  if(cur&&cur.value===url&&box.dataset.lang===LANG) return;
+  box.dataset.lang=LANG;
+  box.innerHTML=`<span class="invite-box"><label for="inviteUrl">${esc(t.inviteLink)}</label>`
+    +`<input id="inviteUrl" type="text" readonly value="${esc(url)}" onclick="this.select()">`
+    +`<button type="button" class="headbtn" id="inviteCopyBtn" onclick="copyInvite()">${esc(t.copyLink)}</button></span>`;
+}
+async function copyInvite(){
+  const input=document.querySelector('#inviteUrl');
+  const btn=document.querySelector('#inviteCopyBtn');
+  if(!input||!btn) return;
+  const t=T[LANG];
+  let ok=false;
+  try{await navigator.clipboard.writeText(input.value);ok=true;}
+  catch(e){
+    input.focus();input.select();
+    try{ok=document.execCommand('copy');}catch(_){}
+  }
+  btn.textContent=ok?t.copied:t.copyFailed;
+  setTimeout(()=>{btn.textContent=t.copyLink;},2000);
+}
 function updateNavBtns(){
   const b=document.querySelector('#backBtn');
   if(b){b.disabled=!NAV_STACK.length;
     b.textContent=LANG==='ja'?'← 戻る':'← Back';}
   const r=document.querySelector('#reloadBtn');
   if(r) r.textContent=LANG==='ja'?'↻ 再読み込み':'↻ Reload';
+  renderInvite();
 }
 function goBack(){
   const prev=NAV_STACK.pop(); updateNavBtns();
@@ -1275,6 +1309,7 @@ function applyDashboard(data,seq){
   // not flip the page back to unauthenticated.
   if(DATA.auth&&(DATA.auth.authenticated||!(AUTH&&AUTH.authenticated)))
     AUTH=DATA.auth;
+  renderInvite();
   return true;
 }
 // True while a re-render would destroy something in progress:

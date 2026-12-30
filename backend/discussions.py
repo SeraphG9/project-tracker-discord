@@ -1468,4 +1468,122 @@ DM_AUTO_MAX_ATTEMPTS = 4
 DM_OVERDUE_MAX_DAYS = 14
 DM_MANUAL_GUARD_SECONDS = 20 * 3600
 
-__all__ = ['DM_AUTO_MAX_ATTEMPTS', 'DM_MANUAL_GUARD_SECONDS', 'DM_OVERDUE_EVERY_DAYS', 'DM_OVERDUE_MAX_DAYS', 'DM_PENDING_AFTER_DAYS', 'DM_PENDING_EVERY_DAYS', 'DM_REMINDER_NO_WAITING', 'WAITING_STATES', '_TOPIC_SIGNATURE', '_bigrams', '_discord_bot_get', '_discord_bot_post', '_discord_bot_request', '_discord_create_detail', '_fetch_person_member_rows', '_fold_identity_into_primary', '_identity_candidates', '_person_is_server_admin', '_role_holders', '_thread_starter', '_thread_starter_message', '_title_match', '_topic_image_file', 'discussion_create', 'discussion_forum_id', 'discussion_forum_payload', 'discussion_forum_tag_info', 'discussion_forums', 'discussion_parent_channel', 'discussion_payload', 'discussion_set_state', 'discussion_update', 'guild_owner_id', 'guild_role_list', 'guild_role_names', 'identity_payload', 'import_roles_as_sections', 'member_role_payload', 'mention_names', 'reconcile_waiting', 'refresh_discussion_threads', 'role_import_payload', 'set_discussion_forum', 'set_identity_link', 'set_member_role_setting', 'waiting_complete']
+# --- Server invite link (header, 2026-12-30) -------------------
+# Shown next to the reload button so a member can copy it --
+# rejoining with a subaccount, or inviting someone, without
+# hunting through Discord's own UI. The bot creates the invite
+# itself: 7-day expiry, unlimited uses, refreshed automatically
+# before it lapses (the old code is deleted, so the previous
+# link stops working). Creating invites needs the bot to hold
+# Create Instant Invite in some channel; where it does not, an
+# admin can paste a link by hand in 管理者設定 as a fallback
+# (that one is not refreshed). Refresh happens on the
+# background refresh behind the first paint, never on the fast
+# dashboard, and failed attempts are retried at most hourly.
+INVITE_MAX_AGE = 7 * 24 * 3600
+INVITE_REFRESH_MARGIN = 24 * 3600
+
+def _invite_cached(circle):
+    raw = _setting(circle, "invite_auto")
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        if data.get("code") and int(data.get("expires_at") or 0):
+            return data
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+def _invite_manual(circle):
+    return (_setting(circle, "invite_url_manual") or "").strip()
+
+def invite_url(circle):
+    """Current invite URL for the header, or "" when none.
+    Cache/manual only -- never a Discord fetch, so the fast
+    dashboard stays fast. An expired auto invite is not shown;
+    the background refresh replaces it."""
+    cached = _invite_cached(circle)
+    if cached and int(cached["expires_at"]) > time.time():
+        return "https://discord.gg/" + str(cached["code"])
+    return _invite_manual(circle)
+
+def _invite_channel_candidates(circle):
+    out = []
+    row = _registry_row(CIRCLE_IDS[circle]) or {}
+    setup = str(row.get("setup_channel_id") or "")
+    if setup.isdigit():
+        out.append(setup)
+    code, channels = _discord_bot_get(
+        f"/guilds/{CIRCLE_IDS[circle]}/channels")
+    if code == 200 and isinstance(channels, list):
+        text = [c for c in channels if isinstance(c, dict)
+                and c.get("type") == 0 and c.get("id")]
+        text.sort(key=lambda c: int(c.get("position") or 0))
+        for c in text:
+            if str(c["id"]) not in out:
+                out.append(str(c["id"]))
+    return out[:6]
+
+def refresh_invite(circle):
+    """Create/refresh the 7-day invite when it is missing or
+    within a day of expiring. Returns the current URL."""
+    now = int(time.time())
+    cached = _invite_cached(circle)
+    if cached and int(cached["expires_at"]) - now \
+            > INVITE_REFRESH_MARGIN:
+        return invite_url(circle)
+    try:
+        last = int(_setting(circle, "invite_attempt_at") or 0)
+    except (TypeError, ValueError):
+        last = 0
+    if now - last < 3600:
+        return invite_url(circle)
+    _set_setting(circle, "invite_attempt_at", str(now))
+    for channel_id in _invite_channel_candidates(circle):
+        code, data = _discord_bot_post(
+            f"/channels/{channel_id}/invites",
+            {"max_age": INVITE_MAX_AGE, "max_uses": 0,
+             "unique": True})
+        if code in (200, 201) and isinstance(data, dict) \
+                and data.get("code"):
+            if cached and cached.get("code") != data["code"]:
+                # The previous link stops working at refresh.
+                _discord_bot_request(
+                    "DELETE", f"/invites/{cached['code']}")
+            _set_setting(circle, "invite_auto", json.dumps({
+                "code": str(data["code"]),
+                "channel_id": channel_id,
+                "expires_at": now + INVITE_MAX_AGE}))
+            return "https://discord.gg/" + str(data["code"])
+    return invite_url(circle)
+
+def invite_setting_payload(circle):
+    cached = _invite_cached(circle)
+    return {"manual_url": _invite_manual(circle),
+            "auto_url": ("https://discord.gg/" + str(cached["code"])
+                         if cached and int(cached["expires_at"])
+                         > time.time() else ""),
+            "auto_expires_at": (int(cached["expires_at"])
+                                if cached else None)}
+
+def set_invite_url(circle, fields, actor=None):
+    """Admin fallback link, used only while the bot cannot
+    create invites itself. Empty clears it."""
+    url = str(fields.get("invite_url") or "").strip()
+    if url and not re.match(
+            r"https://(discord\.gg|discord\.com/invite)/"
+            r"[A-Za-z0-9-]+$", url):
+        return 400, {"error": "invalid invite url",
+                     "detail": "招待リンクは https://discord.gg/… "
+                               "の形で入れてください。"}
+    _set_setting(circle, "invite_url_manual", url, actor)
+    # Let the next background refresh retry auto-creation at
+    # once instead of waiting out the hourly guard.
+    _set_setting(circle, "invite_attempt_at", "0")
+    return 200, {"ok": True,
+                 "invite_setting": invite_setting_payload(circle),
+                 "invite_url": invite_url(circle)}
+
+
+__all__ = ['DM_AUTO_MAX_ATTEMPTS', 'DM_MANUAL_GUARD_SECONDS', 'DM_OVERDUE_EVERY_DAYS', 'DM_OVERDUE_MAX_DAYS', 'DM_PENDING_AFTER_DAYS', 'DM_PENDING_EVERY_DAYS', 'DM_REMINDER_NO_WAITING', 'WAITING_STATES', '_TOPIC_SIGNATURE', '_bigrams', '_discord_bot_get', '_discord_bot_post', '_discord_bot_request', '_discord_create_detail', '_fetch_person_member_rows', '_fold_identity_into_primary', '_identity_candidates', '_person_is_server_admin', '_role_holders', '_thread_starter', '_thread_starter_message', '_title_match', '_topic_image_file', 'discussion_create', 'discussion_forum_id', 'discussion_forum_payload', 'discussion_forum_tag_info', 'discussion_forums', 'discussion_parent_channel', 'discussion_payload', 'discussion_set_state', 'discussion_update', 'guild_owner_id', 'guild_role_list', 'guild_role_names', 'identity_payload', 'invite_setting_payload', 'invite_url', 'refresh_invite', 'set_invite_url', 'import_roles_as_sections', 'member_role_payload', 'mention_names', 'reconcile_waiting', 'refresh_discussion_threads', 'role_import_payload', 'set_discussion_forum', 'set_identity_link', 'set_member_role_setting', 'waiting_complete']
