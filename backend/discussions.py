@@ -1479,9 +1479,15 @@ DM_MANUAL_GUARD_SECONDS = 20 * 3600
 # admin can paste a link by hand in 管理者設定 as a fallback
 # (that one is not refreshed). Refresh happens on the
 # background refresh behind the first paint, never on the fast
-# dashboard, and failed attempts are retried at most hourly.
+# dashboard, and failed attempts are retried at most every
+# five minutes -- short enough that granting the bot the
+# Create Instant Invite permission takes effect on a near
+# reopen instead of an hour later (2026-12-30: the first
+# attempt ran before the permission was granted, and the
+# hourly guard then hid the link despite the grant).
 INVITE_MAX_AGE = 7 * 24 * 3600
 INVITE_REFRESH_MARGIN = 24 * 3600
+INVITE_RETRY_SECONDS = 300
 
 def _invite_cached(circle):
     raw = _setting(circle, "invite_auto")
@@ -1537,7 +1543,7 @@ def refresh_invite(circle):
         last = int(_setting(circle, "invite_attempt_at") or 0)
     except (TypeError, ValueError):
         last = 0
-    if now - last < 3600:
+    if now - last < INVITE_RETRY_SECONDS:
         return invite_url(circle)
     _set_setting(circle, "invite_attempt_at", str(now))
     for channel_id in _invite_channel_candidates(circle):
@@ -1579,7 +1585,7 @@ def set_invite_url(circle, fields, actor=None):
                                "の形で入れてください。"}
     _set_setting(circle, "invite_url_manual", url, actor)
     # Let the next background refresh retry auto-creation at
-    # once instead of waiting out the hourly guard.
+    # once instead of waiting out the retry guard.
     _set_setting(circle, "invite_attempt_at", "0")
     return 200, {"ok": True,
                  "invite_setting": invite_setting_payload(circle),

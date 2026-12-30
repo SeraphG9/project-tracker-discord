@@ -726,6 +726,26 @@ check("header invite box present",
       'id="inviteBox"' in _index_html
       and "function renderInvite" in _board_js
       and "copyInvite" in _board_js)
+# A failed attempt (e.g. before the bot was granted Create
+# Instant Invite) must not hide the link for long: retry is
+# blocked only briefly, then creation runs again.
+discussions._set_setting(slug, "invite_auto", json.dumps(
+    {"code": "expiredcode", "channel_id": "999",
+     "expires_at": int(_time.time()) - 60}))
+discussions._set_setting(slug, "invite_attempt_at",
+                         str(int(_time.time())))
+_n = len(_calls)
+check("invite retry blocked only briefly",
+      discussions.refresh_invite(slug)
+      == "https://discord.gg/manual1"
+      and len(_calls) == _n
+      and discussions.INVITE_RETRY_SECONDS <= 300)
+discussions._set_setting(
+    slug, "invite_attempt_at",
+    str(int(_time.time()) - discussions.INVITE_RETRY_SECONDS - 1))
+check("invite retried after short guard",
+      discussions.refresh_invite(slug).startswith(
+          "https://discord.gg/newcode"))
 
 
 print("FAILURES:", fails)
