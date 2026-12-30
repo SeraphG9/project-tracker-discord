@@ -274,6 +274,27 @@ check("external link waits for modal, early fallback",
       and "externalOpenWaiting),10000" in _people_js
       and "hideLinkFallback()" in _edit_html
       and "hideExternalLinkFallback()" in _people_js)
+# SDK source origin (2026-12-30 root cause): the SDK reads
+# document.referrer as its RPC target origin. After in-frame
+# navigation that is our own discordsays page, so handshake
+# and openExternalLink postMessages are addressed to our own
+# origin and silently dropped (timeout, no modal, PC+mobile).
+# Both pages must correct an own-origin sourceOrigin to '*'
+# and re-handshake; index must not pass a referrer onward.
+check("sdk source origin corrected after in-frame navigation",
+      "function fixSdkSourceOrigin(sdk)" in _people_js
+      and "function fixSdkSourceOrigin(sdk)" in _edit_html
+      and _people_js.count("fixSdkSourceOrigin(sdk);") >= 1
+      and _edit_html.count("fixSdkSourceOrigin(sdk);") >= 1
+      and "sdk.sourceOrigin='*';" in _people_js
+      and "sdk.sourceOrigin='*';" in _edit_html
+      and "sdk.handshake()" in _people_js
+      and "sdk.handshake()" in _edit_html)
+_index_html = open(os.path.join(os.path.dirname(__file__), "..",
+                                "frontend", "index.html"),
+                   encoding="utf-8").read()
+check("index sends no referrer onward",
+      '<meta name="referrer" content="no-referrer">' in _index_html)
 check("raw sdk error not shown",
       "showLinkFallback(url,\n      String" not in _edit_html
       and "showExternalLinkFallback(url,\n      String" not in _people_js

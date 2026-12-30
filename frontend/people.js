@@ -200,6 +200,26 @@ async function retryActivityAuth(){
 // The SDK instance is shared: auto-auth only runs when there is
 // no session yet, but external links need the SDK even when a
 // retained session skipped authentication entirely.
+
+// The SDK takes its RPC target origin from document.referrer,
+// assuming the first document Discord loaded. After in-frame
+// navigation (file list -> edit.html -> back) the referrer is
+// our own discordsays page, so every postMessage to the Discord
+// client is addressed to our own origin and silently dropped:
+// handshake never answers and openExternalLink times out with
+// no confirmation modal (2026-12-30 user report, PC + mobile).
+// Our own origin can never be the Discord client, so fall back
+// to '*' (what the SDK itself uses with no referrer) and send
+// the handshake again to the corrected target.
+function fixSdkSourceOrigin(sdk){
+  try{
+    if(sdk&&sdk.sourceOrigin&&sdk.sourceOrigin!=='*'
+        &&new URL(sdk.sourceOrigin).origin===location.origin){
+      sdk.sourceOrigin='*';
+      if(typeof sdk.handshake==='function')sdk.handshake();
+    }
+  }catch(e){}
+}
 let DISCORD_SDK_PROMISE=null; // the one SDK instance, ever
 let DISCORD_SDK_IS_READY=false;
 let DISCORD_SDK_STARTED_AT=0;
@@ -228,6 +248,7 @@ function ensureDiscordSdk(timeoutMs){
       }
       const sdk=new window.DiscordSDK(
         (AUTH&&AUTH.client_id)||PT_CONFIG.discordClientId||'');
+      fixSdkSourceOrigin(sdk);
       DISCORD_SDK=sdk;
       // Never create a second instance: the Discord client
       // handshakes once per frame, so a replacement instance's

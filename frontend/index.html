@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache">
+<!-- No referrer on in-frame navigation: the Discord SDK reads
+     document.referrer as its RPC target origin, and our own
+     discordsays URL there silently drops every command. -->
+<meta name="referrer" content="no-referrer">
 <title>project-tracker</title>
 <style>
 /* Design direction (de-slopified, 2026-12-28):

@@ -265,6 +265,26 @@ function hideLinkFallback(){
 // (edit-download-link), exactly like the file list does.
 // The SDK instance is created at load; creating it lazily
 // on click is the path that timed out before.
+
+// The SDK takes its RPC target origin from document.referrer,
+// assuming the first document Discord loaded. This page is
+// reached by in-frame navigation from the file list, so the
+// referrer is our own discordsays page and every postMessage
+// to the Discord client is addressed to our own origin and
+// silently dropped: no handshake answer, no confirmation
+// modal, openExternalLink always times out (2026-12-30 user
+// report, PC + mobile). Our own origin can never be the
+// Discord client, so fall back to '*' (what the SDK itself
+// uses with no referrer) and re-send the handshake.
+function fixSdkSourceOrigin(sdk){
+  try{
+    if(sdk&&sdk.sourceOrigin&&sdk.sourceOrigin!=='*'
+        &&new URL(sdk.sourceOrigin).origin===location.origin){
+      sdk.sourceOrigin='*';
+      if(typeof sdk.handshake==='function')sdk.handshake();
+    }
+  }catch(e){}
+}
 let sdkPromise=null;
 function ensureSdk(){
   if(!IN_DISCORD)return Promise.resolve(null);
@@ -281,16 +301,12 @@ function ensureSdk(){
       }
       const sdk=new window.DiscordSDK(
         (window.PROJECT_TRACKER_CONFIG||{}).discordClientId||'');
-      // Answer the client's HANDSHAKE if it comes; do not
-      // gate commands on ready() resolving. This page is
-      // reached by in-frame navigation, and the client may
-      // have handshaken with the previous document (or sent
-      // HANDSHAKE before this document's listener existed),
-      // so ready() can stay pending forever here even though
-      // commands still reach the client (2026-12-30: download
-      // fell back to the copy-link dialog after the ready
-      // wait). The bundle is also loaded in <head> so the
-      // listener is registered as early as possible.
+      fixSdkSourceOrigin(sdk);
+      // Do not gate commands on ready() resolving; with the
+      // source origin fixed above the handshake is re-sent,
+      // but a slow READY must not block the download button.
+      // The bundle is also loaded in <head> so the listener
+      // is registered as early as possible.
       sdk.ready().catch(()=>{});
       return sdk;
     })();
