@@ -1,8 +1,10 @@
-"""Discord Interactions endpoint and /project-tracker-setup."""
+"""Discord Interactions endpoint, /project-tracker-setup and the
+/assign /discuss slash commands."""
 from core import *
 import discussions as discussions_mod
 import members as members_mod
 import reminders as reminders_mod
+import tickets as tickets_mod
 
 def allowed_origins():
     """Origins allowed to call the API with credentials.
@@ -316,6 +318,182 @@ def setup_interaction(headers, body):
     actor = (member.get("user") or {}).get("id")
     return 200, run_setup(guild_id, channel_id, actor)
 
+COMMAND_NAMES = ("assign", "discuss")
+
+def _verify_signed_interaction(headers, body):
+    """(payload, error_result): verify the Discord Ed25519
+    signature on a Worker-forwarded interaction, with a
+    freshness window. The Worker already verified it; verifying
+    again here means no shared secret is needed."""
+    pub = os.environ.get("DISCORD_PUBLIC_KEY", "").strip()
+    sig = headers.get("x-signature-ed25519", "")
+    ts = headers.get("x-signature-timestamp", "")
+    if not pub:
+        return None, (503, {"ok": False,
+                            "error": "public key not configured"})
+    try:
+        fresh = abs(time.time() - int(ts)) <= 300
+        ok = fresh and ed25519_verify(
+            bytes.fromhex(pub), bytes.fromhex(sig),
+            ts.encode() + (body or b""))
+    except (ValueError, TypeError):
+        ok = False
+    if not ok:
+        return None, (401, {"ok": False,
+                            "error": "invalid request signature"})
+    try:
+        return json.loads(body or b"{}"), None
+    except ValueError:
+        return None, (400, {"ok": False, "error": "bad json"})
+
+def _interaction_seen(payload, guild_id):
+    """One-shot interaction IDs: a replayed forward must not
+    create a second ticket/topic. Shares the setup table."""
+    interaction_id = str(payload.get("id") or "")
+    if not interaction_id:
+        return False
+    con = _registry_db()
+    cur = con.execute(
+        "INSERT OR IGNORE INTO setup_interactions"
+        "(interaction_id,guild_id,at) VALUES(?,?,?)",
+        (interaction_id, guild_id, int(time.time())))
+    con.commit()
+    duplicate = cur.rowcount == 0
+    con.close()
+    return duplicate
+
+def _command_options(payload):
+    options = {}
+    for opt in (payload.get("data") or {}).get("options") or []:
+        if isinstance(opt, dict) and opt.get("name"):
+            options[opt["name"]] = opt.get("value")
+    return options
+
+def _ticket_share_url(guild_id, ticket_id):
+    base = os.environ.get(
+        "FRONTEND_URL",
+        "https://example.github.io/project-tracker/").strip()
+    if not base.endswith("/"):
+        base += "/"
+    token = reminders_mod.make_launch_link_token(
+        guild_id, f"ticket:{ticket_id}")
+    url = f"{base}?circle={guild_id}"
+    if token:
+        url += f"&lt={token}"
+    return url + f"#team/board/ticket/{ticket_id}"
+
+def command_interaction(headers, body):
+    """POST /command/interaction: /assign (file a ticket with
+    title + assignee only) and /discuss (start a topic with
+    title + body, inviting named people/roles). For when
+    launching the Activity just to file something is the
+    friction; details are filled in later in the Tracker.
+    Returns (code, result dict) for the Worker's follow-up."""
+    payload, error = _verify_signed_interaction(headers, body)
+    if error:
+        return error
+    data = payload.get("data") or {}
+    name = data.get("name")
+    if payload.get("type") != 2 or name not in COMMAND_NAMES:
+        return 400, {"ok": False, "error": "not a command"}
+    guild_id = str(payload.get("guild_id") or "")
+    channel_id = str(payload.get("channel_id") or "")
+    if not guild_id.isdigit() or not channel_id.isdigit():
+        return 200, {"ok": False, "error": "guild_only",
+                     "detail": "このコマンドはサーバーのチャンネルで"
+                               "実行してください。"}
+    circle = resolve_circle(guild_id)
+    if not circle:
+        return 200, {"ok": False, "error": "not_registered",
+                     "detail": "このサーバーはProject Trackerに"
+                               "未登録です。管理者が"
+                               "/project-tracker-setup を実行するか、"
+                               "起動ボタンから一度開いてください。"}
+    member = payload.get("member") or {}
+    actor = member.get("user") or {}
+    actor_id = str(actor.get("id") or "")
+    try:
+        permissions = int(member.get("permissions") or 0)
+    except (TypeError, ValueError):
+        permissions = 0
+    # Same edit gate as the Activity: where a member role is
+    # configured, only its holders (and server administrators)
+    # may create; otherwise every server member may.
+    role = members_mod.effective_member_role_id(circle)
+    if role and not (permissions & 0x8) and role not in [
+            str(r) for r in member.get("roles") or []]:
+        return 200, {"ok": False, "error": "member_role_required",
+                     "detail": "このサーバーでは、メンバーとして"
+                               "数えるロールを持つ人だけが"
+                               "チケットや議題を作成できます。"}
+    if _interaction_seen(payload, guild_id):
+        return 200, {"ok": True, "duplicate": True,
+                     "detail": "このコマンドは既に実行済みです。"}
+    options = _command_options(payload)
+    actor_name = actor.get("global_name") or actor.get("username")
+    if name == "assign":
+        title = str(options.get("title") or "").strip()
+        if not title:
+            return 200, {"ok": False, "error": "title_required",
+                         "detail": "タイトルを入力してください。"}
+        fields = {"title": title[:500]}
+        assignee = str(options.get("assignee") or "").strip()
+        if assignee.isdigit():
+            resolved = ((data.get("resolved") or {}).get("users")
+                        or {}).get(assignee) or {}
+            if resolved.get("bot"):
+                return 200, {"ok": False, "error": "bot_assignee",
+                             "detail": "Botは担当者にできません。"}
+            fields["main_assignee_id"] = assignee
+        code, obj = tickets_mod.ticket_create(
+            circle, fields, actor_id or None, minimal=True)
+        if code not in (200, 201) or not obj.get("ok"):
+            return 200, {"ok": False, "error": "ticket_create_failed",
+                         "detail": obj.get("detail")
+                         or "チケットを作成できませんでした。"}
+        ticket = obj.get("ticket") or {}
+        tid = ticket.get("id")
+        lines = [f"チケットを作成しました: {title}"]
+        if assignee.isdigit():
+            lines.append(f"担当: <@{assignee}>"
+                         "（本人の了承が取れるまでは担当依頼中です）")
+        else:
+            lines.append("担当: 未定")
+        lines.append("プロジェクトと期間は未設定です。"
+                     "Trackerで設定してください。")
+        if tid:
+            lines.append(_ticket_share_url(guild_id, tid))
+        return 200, {"ok": True, "ticket_id": tid,
+                     "detail": "\n".join(lines)}
+    # /discuss
+    title = str(options.get("title") or "").strip()
+    description = str(options.get("body") or "").strip()
+    if not title or not description:
+        return 200, {"ok": False, "error": "title_body_required",
+                     "detail": "タイトルと本文を入力してください。"}
+    invite = str(options.get("invite") or "")
+    invite_users = re.findall(r"<@!?(\d+)>", invite)
+    invite_roles = re.findall(r"<@&(\d+)>", invite)
+    code, obj = discussions_mod.discussion_create(
+        circle,
+        {"title": title, "description": description,
+         "invite_user_ids": invite_users,
+         "invite_role_ids": invite_roles},
+        actor_name, actor_id or None)
+    if code not in (200, 201) or not obj.get("ok"):
+        return 200, {"ok": False, "error": "discussion_create_failed",
+                     "detail": obj.get("detail")
+                     or "議題を作成できませんでした。"}
+    lines = [f"議題を作成しました: {title}", obj.get("url") or ""]
+    if obj.get("invited"):
+        lines.append(f"スレッドメンバーに{obj['invited']}人を"
+                     "入れました。")
+    if obj.get("invite_failed"):
+        lines.append(f"{obj['invite_failed']}人は入れられません"
+                     "でした。スレッドで手動で招待してください。")
+    return 200, {"ok": True, "thread_id": obj.get("thread_id"),
+                 "detail": "\n".join(x for x in lines if x)}
+
 def maybe_auto_register(auth, guild_id):
     """Fallback registration: a logged-in member opening the
     Activity in a not-yet-registered server registers it (the
@@ -381,6 +559,15 @@ def discord_interactions(headers, body):
             text = result.get("detail") or "セットアップに失敗しました。"
         return 200, {"type": 4, "data": {"content": text,
                                          "flags": 64}}
+    if payload.get("type") == 2 \
+            and data.get("name") in COMMAND_NAMES:
+        # Origin copy of /assign /discuss (production goes
+        # through the Worker, which defers and forwards the raw
+        # signed payload to /command/interaction).
+        _code, result = command_interaction(headers, body)
+        text = result.get("detail") or "実行できませんでした。"
+        return 200, {"type": 4, "data": {"content": text,
+                                         "flags": 64}}
     if payload.get("type") == 2 and data.get("type") == 4:
         # PRIMARY_ENTRY_POINT: launch only, post nothing.
         return 200, {"type": 12}
@@ -431,4 +618,4 @@ def discord_interactions(headers, body):
     return 200, {"type": 4, "data": {"content": "project-tracker",
                                      "flags": 64}}
 
-__all__ = ['SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_ed_add', '_ed_decode_point', '_ed_mul', '_interactions_log', '_setup_find_pinned', 'allowed_origins', 'cors_headers', 'origin_allowed', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'run_setup', 'setup_interaction', 'setup_message_payload']
+__all__ = ['COMMAND_NAMES', 'SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_command_options', '_ed_add', '_ed_decode_point', '_ed_mul', '_interaction_seen', '_interactions_log', '_setup_find_pinned', '_ticket_share_url', '_verify_signed_interaction', 'allowed_origins', 'command_interaction', 'cors_headers', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'origin_allowed', 'run_setup', 'setup_interaction', 'setup_message_payload']

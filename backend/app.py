@@ -696,7 +696,8 @@ def _route_discussions(method, path, query, headers, body, cors, auth, circle_of
             c, payload,
             payload_auth.get("member_name")
             or (auth or {}).get("global_name")
-            or (auth or {}).get("username"))
+            or (auth or {}).get("username"),
+            canonical_id((auth or {}).get("uid") or "") or None)
         return code, cors, obj
     du = re.search(r"/discussions/(\d+)/update$", path)
     if du and method == "POST":
@@ -930,6 +931,7 @@ def handle(method, path, query, headers, body=b""):
             and not path.endswith(("/interactions",
                                    "/setup/interaction",
                                    "/interactions/setup",
+                                   "/command/interaction",
                                    "/launch-destination/record",
                                    "/interactions/launch-record")):
         # A cross-site form/fetch from a non-allowlisted origin
@@ -944,6 +946,11 @@ def handle(method, path, query, headers, body=b""):
         # The Worker forwards the raw signed setup slash-command
         # interaction; signature verified again in setup_interaction.
         code, obj = setup_mod.setup_interaction(headers, body)
+        return code, cors, obj
+    if path.endswith("/command/interaction") and method == "POST":
+        # Same forwarding for /assign and /discuss; signature
+        # verified again in command_interaction.
+        code, obj = setup_mod.command_interaction(headers, body)
         return code, cors, obj
     auth = auth_mod.auth_from_request(
         headers.get("cookie", ""), headers.get("x-pt-session", ""))

@@ -258,7 +258,39 @@ def _topic_image_file(fields):
         return None, (400, {"error": "only image files are accepted"})
     return (fname, raw, ctype), None
 
-def discussion_create(circle, fields, actor_name=None):
+def _invite_ids(fields, key, cap=50):
+    out = []
+    for value in fields.get(key) or []:
+        value = str(value or "").strip()
+        if value.isdigit() and value not in out:
+            out.append(value)
+        if len(out) >= cap:
+            break
+    return out
+
+def _role_member_ids(circle, role_ids):
+    """Known holders of the given roles, from the discord_members
+    cache. The bot has no Server Members intent, so the full
+    guild roster cannot be listed (403, verified 2026-12-28);
+    the cache carries everyone the app has seen (logins, past
+    fetches). Role mentions in the starter message cover the
+    rest: they are notified and can join, they just are not
+    added as thread members automatically."""
+    if not role_ids:
+        return []
+    wanted = set(role_ids)
+    con = db(circle)
+    out = []
+    for row in rows(con, "SELECT member_id,roles FROM discord_members"):
+        try:
+            roles = {str(r) for r in json.loads(row.get("roles") or "[]")}
+        except ValueError:
+            roles = set()
+        if roles & wanted and str(row["member_id"]) not in out:
+            out.append(str(row["member_id"]))
+    return out
+
+def discussion_create(circle, fields, actor_name=None, actor_id=None):
     """Create a real Discord thread as the bot (Message Helper holds
     CREATE_PUBLIC_THREADS in every circle server). The bot token must
     be in the server .env as DISCORD_BOT_TOKEN; without it this cannot
@@ -290,10 +322,26 @@ def discussion_create(circle, fields, actor_name=None):
     file, image_error = _topic_image_file(fields)
     if image_error:
         return image_error
+    # Invitees (2026-12-30): people and roles named at creation
+    # become thread members from the start. Discord has no
+    # "add a role to a thread" call, so a role expands to its
+    # known holders (see _role_member_ids) and is also mentioned
+    # in the starter message. The creator is added too: the bot
+    # starts the thread, so without this the person who asked
+    # for the topic is not a member of it.
+    invite_users = _invite_ids(fields, "invite_user_ids")
+    invite_roles = [r for r in _invite_ids(fields, "invite_role_ids")
+                    if r != CIRCLE_IDS[circle]]
     content = description
+    mentions = [f"<@{uid}>" for uid in invite_users] \
+        + [f"<@&{rid}>" for rid in invite_roles]
+    if mentions:
+        content += "\n\n招待: " + " ".join(mentions)
     if actor_name:
         content = (content + "\n\n" if content else "") \
             + f"— {actor_name}（project-trackerから作成）"
+    allowed_mentions = {"users": invite_users,
+                        "roles": invite_roles} if mentions else None
     code, channel = _discord_bot_get(f"/channels/{parent}")
     if code != 200 or not isinstance(channel, dict):
         # The usual cause (2026-12-28, the example circle 制作議論): the
@@ -323,6 +371,8 @@ def discussion_create(circle, fields, actor_name=None):
             return 400, {"error": "moderated tag",
                          "detail": "そのタグはモデレーターだけが付けられます。"}
         message = {"content": content or title}
+        if allowed_mentions:
+            message["allowed_mentions"] = allowed_mentions
         if file:
             message["attachments"] = [{"id": 0, "filename": file[0]}]
         payload = {"name": title, "message": message}
@@ -343,6 +393,8 @@ def discussion_create(circle, fields, actor_name=None):
                          "http": code,
                          "detail": _discord_create_detail(code, thread)}
         starter = {"content": content or title}
+        if allowed_mentions:
+            starter["allowed_mentions"] = allowed_mentions
         if file:
             starter["attachments"] = [{"id": 0, "filename": file[0]}]
         code, _msg = _discord_bot_post(
@@ -362,12 +414,32 @@ def discussion_create(circle, fields, actor_name=None):
         (tid, title, parent, channel.get("name") or "", 0, tid, "open",
          int(time.time()), description, ""))
     con.commit()
+    # Add invitees (and the creator) as thread members. A
+    # failure here does not undo the topic; it is counted and
+    # reported so the creator knows who still needs inviting.
+    own = os.environ.get("DISCORD_CLIENT_ID", "").strip()
+    member_ids = []
+    for uid in ([str(actor_id)] if actor_id else []) + invite_users \
+            + _role_member_ids(circle, invite_roles):
+        if uid.isdigit() and uid != own and uid not in member_ids:
+            member_ids.append(uid)
+    added, failed = 0, 0
+    for uid in member_ids[:100]:
+        code, _ = _discord_bot_request(
+            "PUT", f"/channels/{tid}/thread-members/{uid}")
+        if code in (200, 201, 204):
+            added += 1
+        else:
+            failed += 1
     guild = CIRCLE_IDS[circle]
     return 201, {"ok": True, "thread_id": tid,
-                 "url": f"https://discord.com/channels/{guild}/{tid}"}
+                 "url": f"https://discord.com/channels/{guild}/{tid}",
+                 "invited": added, "invite_failed": failed}
 
 _TOPIC_SIGNATURE = re.compile(
     r"\n\n— .*（project-trackerから作成）$")
+_TOPIC_INVITE_LINE = re.compile(
+    r"\n\n招待: (?:<@!?\d+>|<@&\d+>)(?: (?:<@!?\d+>|<@&\d+>))*")
 
 def discussion_update(circle, thread_id, fields):
     """Edit a forum topic's title, description and image in
@@ -419,7 +491,10 @@ def discussion_update(circle, thread_id, fields):
     content = starter.get("content") or ""
     sig = _TOPIC_SIGNATURE.search(content)
     signature = sig.group(0) if sig else ""
-    current_description = content[:sig.start()] if sig else content
+    invite = _TOPIC_INVITE_LINE.search(content)
+    invite_line = invite.group(0) if invite else ""
+    current_description = _TOPIC_INVITE_LINE.sub(
+        "", content[:sig.start()] if sig else content)
     attachments = starter.get("attachments") or []
     first_image = next(
         (a for a in attachments
@@ -438,7 +513,7 @@ def discussion_update(circle, thread_id, fields):
                                "保存すれば変更できます。"}
     image_url = row["image_url"] or ""
     if message_changed:
-        payload = {"content": description + signature}
+        payload = {"content": description + invite_line + signature}
         if file or (remove_image and first_image is not None):
             # API v10: attachments lists everything that stays,
             # retained by snowflake plus the new upload as id 0.
@@ -574,8 +649,8 @@ def refresh_discussion_threads(circle, max_age=3600):
         starter = _thread_starter_message(tid)
         if not starter:
             continue
-        desc = _TOPIC_SIGNATURE.sub(
-            "", starter.get("content") or "")[:4000]
+        desc = _TOPIC_INVITE_LINE.sub("", _TOPIC_SIGNATURE.sub(
+            "", starter.get("content") or ""))[:4000]
         image = ""
         for a in starter.get("attachments") or []:
             if str(a.get("content_type") or "").startswith("image/"):

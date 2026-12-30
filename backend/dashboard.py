@@ -114,6 +114,14 @@ def _dashboard_body(circle, auth, sync):
         "discussions": discussions_mod.discussion_payload(circle),
         "mention_names": discussions_mod.mention_names(circle),
         "discussion_forum": discussions_mod.discussion_forum_payload(circle),
+        # Roles pickable as topic invitees (everyone/managed
+        # excluded); names only, no member lists.
+        "invite_roles": [
+            {"id": r["id"], "name": r["name"]}
+            for r in sorted(
+                discussions_mod.guild_role_list(circle),
+                key=lambda r: -int(r.get("position") or 0))
+            if r["id"] != CIRCLE_IDS[circle] and not r.get("managed")],
         "discussion_forums": discussions_mod.discussion_forums(circle),
         "calendar_events": [{"id": e["id"], "title": e["title"],
                              "start_date": e["start_date"], "end_date": e["end_date"]}

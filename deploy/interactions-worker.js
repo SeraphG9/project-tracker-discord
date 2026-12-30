@@ -107,6 +107,60 @@ export default {
       return json({ type: 1 });
     }
     const data = payload.data || {};
+    if (payload.type === 2 &&
+        (data.name === "assign" || data.name === "discuss")) {
+      // /assign (file a ticket: title + assignee only) and
+      // /discuss (start a topic: title + body, inviting named
+      // people/roles), for when launching the Activity just to
+      // file something is the friction (2026-12-30). Defer
+      // ephemerally and forward the raw signed interaction to
+      // the origin, which verifies the signature again, checks
+      // registration and the member-role gate, creates the
+      // ticket/topic, and returns the result text (with the
+      // Tracker / thread link) for the follow-up. There is no
+      // Worker-side fallback: creating needs the origin's DB.
+      if (!payload.guild_id || !payload.channel_id) {
+        return json({ type: 4, data: {
+          content: "このコマンドはサーバーのチャンネルで実行してください。",
+          flags: 64 } });
+      }
+      const appId = payload.application_id;
+      const token = payload.token;
+      const work = (async () => {
+        let result = null;
+        try {
+          const res = await fetch(
+            "https://example.com/api/project-tracker" +
+              "/command/interaction",
+            { method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-signature-ed25519":
+                  request.headers.get("x-signature-ed25519") || "",
+                "x-signature-timestamp":
+                  request.headers.get("x-signature-timestamp") || "",
+              },
+              body });
+          result = await res.json().catch(() => null);
+        } catch (e) {
+          result = null;
+        }
+        const content = (result && result.detail) ||
+          "サーバーに届きませんでした。時間をおいて" +
+          "もう一度実行してください。";
+        try {
+          await fetch(
+            `https://discord.com/api/v10/webhooks/${appId}/${token}` +
+              "/messages/@original",
+            { method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ content,
+                allowed_mentions: { parse: [] } }) });
+        } catch (e) { /* follow-up is best-effort */ }
+      })();
+      if (ctx) ctx.waitUntil(work); else await work;
+      return json({ type: 5, data: { flags: 64 } });
+    }
     if (payload.type === 2 && data.name === "project-tracker-setup") {
       // Setup slash command (2026-12-29): only a server
       // administrator or a 管理者 role holder may run it; the

@@ -1162,11 +1162,31 @@ function openCreateTopic(){
       +`<option value="">${t.selectTag}</option>`
       +tags.map(tag=>`<option value="${esc(tag.id)}">${esc(tag.name)}</option>`).join('')
       +'</select></label>' : '';
+  // Invitees (2026-12-30): chosen people and holders of chosen
+  // roles become thread members from the start, same as the
+  // /discuss slash command's invite option.
+  const bots=new Set((DATA.bot_member_ids||[]).map(String));
+  const people=(DATA.member_roster||[])
+    .filter(e=>e.discord_id&&!bots.has(String(e.discord_id)));
+  const roles=DATA.invite_roles||[];
+  const checkList=(name,items,label)=>items.length
+    ? `<fieldset class="invite-list"><legend>${label}</legend>`
+      +items.map(x=>`<label><input type="checkbox" name="${name}" value="${esc(x.id)}"> ${esc(x.name)}</label>`).join('')
+      +'</fieldset>' : '';
+  const inviteField=(people.length||roles.length)
+    ? `<details class="invite-field"><summary>${t.topicInvite}</summary>`
+      +`<p class="sub">${t.topicInviteNote}</p>`
+      +checkList('invite_user_ids',
+        people.map(e=>({id:e.discord_id,name:e.name})),
+        t.topicInvitePeople)
+      +checkList('invite_role_ids',roles,t.topicInviteRoles)
+      +'</details>' : '';
   openModal(`<div class="detail-head"><h2>${t.createTopic}</h2></div>
   <form id="topicForm" class="tform" novalidate>
     <label><span>${t.topicTitle}${reqMark()}</span><input name="title" required maxlength="100"></label>
     <label><span>${t.description}${reqMark()}</span><textarea name="description" rows="5" maxlength="2000" required></textarea></label>
     ${tagField}
+    ${inviteField}
     <label>${t.topicImage}<input type="file" name="image" accept="image/*"></label>
     <div class="tform-actions"><button type="submit" class="primary">${t.createTopicBtn}</button>
       <button type="button" onclick="closeDetail()">${t.close}</button></div>
@@ -1178,6 +1198,10 @@ function openCreateTopic(){
     if(!validateRequired(f)){out.textContent=t.requiredMissing;return;}
     const payload={title:f.title.value.trim(),description:f.description.value.trim()};
     if(f.tag_id&&f.tag_id.value) payload.tag_id=f.tag_id.value;
+    const checked=name=>[...f.querySelectorAll(
+      `input[name="${name}"]:checked`)].map(x=>x.value);
+    payload.invite_user_ids=checked('invite_user_ids');
+    payload.invite_role_ids=checked('invite_role_ids');
     try{
       const image=await topicImagePayload(
         f.image.files&&f.image.files[0]);

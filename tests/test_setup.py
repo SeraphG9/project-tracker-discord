@@ -81,5 +81,58 @@ check("auto-register non-admin refused", app.maybe_auto_register(auth,"444444444
 discussions._discord_bot_get=lambda p:(200,{"name":"自動登録サーバー"})
 auth["admin_guilds"]=["444444444444444444"]
 check("auto-register admin", app.maybe_auto_register(auth,"444444444444444444")=="444444444444444444")
+# --- /assign and /discuss slash commands ---
+def cmd_payload(iid,name,options,guild="222222222222222222",roles=None):
+    return {"id":iid,"type":2,
+     "data":{"name":name,"options":[{"name":k,"value":v} for k,v in options]},
+     "guild_id":guild,"channel_id":"333333333333333333",
+     "member":{"permissions":"0","roles":roles or [],
+               "user":{"id":"42","username":"actor"}}}
+# unregistered server gets guidance, creates nothing
+h,b=signed(cmd_payload("9101","assign",[("title","未登録")],guild="999999999999999999"))
+code,res=app.command_interaction(h,b)
+check("assign unregistered guidance", res["ok"] is False and res["error"]=="not_registered")
+# assign: title + assignee only, no project/dates invented
+h,b=signed(cmd_payload("9102","assign",[("title","スラッシュチケット"),("assignee","777")]))
+code,res=app.command_interaction(h,b)
+check("assign ok + link", res["ok"] and "チケットを作成しました" in res["detail"] and "circle=222222222222222222" in res["detail"])
+dash=app.dashboard("222222222222222222",None,fast=True)
+t=[x for x in dash["tickets"] if x["title"]=="スラッシュチケット"]
+check("assign ticket minimal fields", len(t)==1 and not t[0].get("start_date") and not t[0].get("end_date"))
+# replay does not create a second ticket
+h,b=signed(cmd_payload("9102","assign",[("title","スラッシュチケット"),("assignee","777")]))
+code,res=app.command_interaction(h,b)
+dash=app.dashboard("222222222222222222",None,fast=True)
+check("assign replay duplicate", res.get("duplicate") is True and len([x for x in dash["tickets"] if x["title"]=="スラッシュチケット"])==1)
+# discuss: invite user + role expands from the member cache
+os.environ["DISCORD_BOT_TOKEN"]="test-token"
+con=app.db("222222222222222222")
+con.execute("INSERT OR REPLACE INTO discord_members(member_id,name,username,roles,fetched_at) VALUES(?,?,?,?,?)",
+            ("888","ロール保持者","holder",json.dumps(["555"]),int(time.time())))
+con.commit()
+app._set_setting("222222222222222222","discussion_forum_id","666")
+calls.clear()
+def fake_get2(path):
+    calls.append(("GET",path))
+    if path=="/channels/666": return 200,{"id":"666","type":15,"name":"議論","available_tags":[],"flags":0}
+    return 404,None
+def fake_post2(path,payload=None,file=None):
+    calls.append(("POST",path,payload))
+    return 201,{"id":"121212"}
+discussions._discord_bot_get=fake_get2; discussions._discord_bot_post=fake_post2
+discussions._discord_bot_request=fake_req
+h,b=signed(cmd_payload("9103","discuss",
+    [("title","議題タイトル"),("body","本文です"),("invite","<@777> <@&555>")]))
+code,res=app.command_interaction(h,b)
+check("discuss ok + url", res["ok"] and "channels/222222222222222222/121212" in res["detail"])
+puts=[c[1] for c in calls if c[0]=="PUT"]
+check("discuss invites actor+user+role holder",
+      puts==["/channels/121212/thread-members/42",
+             "/channels/121212/thread-members/777",
+             "/channels/121212/thread-members/888"])
+starter=[c[2] for c in calls if c[0]=="POST"][0]["message"]
+check("discuss starter mentions invitees",
+      "招待: <@777> <@&555>" in starter["content"]
+      and starter["allowed_mentions"]=={"users":["777"],"roles":["555"]})
 print("FAILURES:",fails)
 sys.exit(1 if fails else 0)

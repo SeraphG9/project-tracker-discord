@@ -250,7 +250,7 @@ def project_update(circle, pid, fields, actor_id=None):
     return 200, {"ok": True, "project": _project_payload(dict(row)),
                  "warning": warning}
 
-def ticket_create(circle, fields, actor_id=None):
+def ticket_create(circle, fields, actor_id=None, minimal=False):
     """Dashboard -> Bnder create (idempotency_key prevents doubles on
     retry), mirrored locally with the returned bnder_task_id."""
     guild = CIRCLE_IDS[circle]
@@ -277,12 +277,21 @@ def ticket_create(circle, fields, actor_id=None):
     # is a real state, never forced), as do section, parent and
     # description. Editing an existing ticket is not blocked by
     # legacy missing dates/project.
-    if not pid:
+    # minimal=True is the /assign slash command (2026-12-30):
+    # title and assignee only, because launching the Activity
+    # just to file a ticket is the friction being removed.
+    # Project and dates stay empty -- never invented, since an
+    # unstated deadline must not appear -- and are filled in
+    # later in the Tracker; the board already shows such
+    # tickets as 期限不明.
+    if not pid and not minimal:
         return 400, {"error": "project_id is required",
                      "detail": "プロジェクトは必須項目です。"}
     for key, label in (("start_date", "開始日"), ("end_date", "終了日")):
         value = str(fields.get(key) or "").strip()
         if not value:
+            if minimal:
+                continue
             return 400, {"error": f"{key} is required",
                          "detail": f"{label}は必須項目です。"}
         try:
@@ -290,7 +299,8 @@ def ticket_create(circle, fields, actor_id=None):
         except ValueError:
             return 400, {"error": f"{key} must be YYYY-MM-DD",
                          "detail": f"{label}の形式が正しくありません。"}
-    if str(fields["end_date"]) < str(fields["start_date"]):
+    if fields.get("start_date") and fields.get("end_date") \
+            and str(fields["end_date"]) < str(fields["start_date"]):
         return 400, {"error": "end_date is before start_date",
                      "detail": "終了日が開始日より前になっています。"}
     idem = "pt-" + circle + "-" + secrets.token_hex(12)
@@ -326,7 +336,8 @@ def ticket_create(circle, fields, actor_id=None):
          int(bool(fields.get("request_now"))),
          fields.get("status") or "todo",
          str(bnder_task["id"]) if bnder_task else None,
-         fields.get("effort"), "dashboard", project_id,
+         fields.get("effort"),
+         "slash-command" if minimal else "dashboard", project_id,
          fields.get("description"), fields.get("priority"), idem,
          datetime.now(bnder_mod.JST).isoformat(timespec="seconds"), parent_id,
          section_id))
