@@ -494,6 +494,104 @@ def command_interaction(headers, body):
     return 200, {"ok": True, "thread_id": obj.get("thread_id"),
                  "detail": "\n".join(x for x in lines if x)}
 
+EXTEND_DEADLINE_DAYS = (3, 7)
+
+def _extended_end_date(end_date, days, today=None):
+    """New deadline: max(today, current deadline) + days, so an
+    overdue ticket extends from today, not from the past."""
+    end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    base = max(end, today or datetime.now(
+        timezone(timedelta(hours=9))).date())
+    return (base + timedelta(days=days)).isoformat()
+
+def extend_deadline(circle, ticket_id, days, actor_id, today=None):
+    """Extend one ticket's deadline from a DM reminder button.
+    Only an assignee (canonical ID, linked accounts included)
+    may extend. A Bnder-linked ticket goes through the existing
+    ticket_update sync; an unlinked ticket is updated locally
+    only, so a button press never creates it in Bnder.
+    Returns a result dict for the Worker's follow-up."""
+    con = db(circle)
+    row = con.execute("SELECT * FROM tickets WHERE id=?",
+                      (ticket_id,)).fetchone()
+    if row is None or row["status"] == "deleted":
+        return {"ok": False, "error": "ticket_not_found",
+                "detail": "そのチケットは見つかりませんでした。"}
+    if row["status"] == "done":
+        return {"ok": False, "error": "ticket_done",
+                "detail": "そのチケットは完了済みのため、"
+                          "期限は延ばしませんでした。"}
+    if not row["end_date"]:
+        return {"ok": False, "error": "no_deadline",
+                "detail": "そのチケットには期限が設定されていないため、"
+                          "期限は延ばしませんでした。"}
+    actor = canonical_id(actor_id or "")
+    assignees = {canonical_id(a["discord_id"]) for a in rows(
+        con, "SELECT discord_id FROM assignments WHERE ticket_id=?"
+             " AND discord_id IS NOT NULL AND discord_id!=''",
+        (ticket_id,))}
+    if not actor or actor not in assignees:
+        return {"ok": False, "error": "not_assignee",
+                "detail": "期限を延ばせるのは、そのチケットの"
+                          "担当者だけです。"}
+    try:
+        new_end = _extended_end_date(row["end_date"], days, today)
+    except ValueError:
+        return {"ok": False, "error": "bad_deadline",
+                "detail": "現在の期限の形式が正しくないため、"
+                          "期限は延ばしませんでした。"}
+    if row["bnder_task_id"]:
+        code, obj = tickets_mod.ticket_update(
+            circle, ticket_id, {"end_date": new_end}, actor)
+        if code != 200 or not obj.get("ok"):
+            return {"ok": False, "error": "update_failed",
+                    "detail": "期限を延ばせませんでした。"
+                              "時間をおいてもう一度押してください。"}
+    else:
+        con.execute("UPDATE tickets SET end_date=?,synced_at=?"
+                    " WHERE id=?",
+                    (new_end,
+                     datetime.now(timezone(timedelta(hours=9)))
+                     .isoformat(timespec="seconds"), ticket_id))
+        con.commit()
+    return {"ok": True, "ticket_id": ticket_id,
+            "end_date": new_end,
+            "detail": f"期限を {new_end} に延ばしました。"}
+
+def deadline_extend_interaction(headers, body):
+    """POST /deadline/extend-interaction: the Worker forwards
+    the raw signed 「3日延ばす」「1週間延ばす」 button press
+    (custom_id extend-deadline:<guild_id>:<ticket_id>:<days>)
+    from a DM reminder. Signature verified again here;
+    one-shot interaction IDs keep a replayed forward from
+    extending twice. Returns (code, result dict)."""
+    payload, error = _verify_signed_interaction(headers, body)
+    if error:
+        return error
+    data = payload.get("data") or {}
+    m = payload.get("type") == 3 and re.match(
+        r"^extend-deadline:(\d+):(\d+):(\d+)$",
+        data.get("custom_id") or "")
+    if not m:
+        return 400, {"ok": False, "error": "not an extend button"}
+    guild_id, ticket_id, days = m.group(1), int(m.group(2)), int(m.group(3))
+    if days not in EXTEND_DEADLINE_DAYS:
+        return 200, {"ok": False, "error": "bad_days",
+                     "detail": "そのボタンでは期限を延ばせません。"}
+    circle = resolve_circle(guild_id)
+    if not circle:
+        return 200, {"ok": False, "error": "not_registered",
+                     "detail": "このサーバーはProject Trackerに"
+                               "未登録のため、期限を延ばせませんでした。"}
+    user = payload.get("user") or \
+        (payload.get("member") or {}).get("user") or {}
+    if _interaction_seen(payload, guild_id):
+        return 200, {"ok": True, "duplicate": True,
+                     "detail": "期限の延長は既に実行済みです。"}
+    return 200, extend_deadline(circle, ticket_id, days,
+                                user.get("id"))
+
+
 def maybe_auto_register(auth, guild_id):
     """Fallback registration: a logged-in member opening the
     Activity in a not-yet-registered server registers it (the
@@ -585,6 +683,15 @@ def discord_interactions(headers, body):
     # (milestone DM where Bnder is not introduced) -- the
     # destination rides in the
     # custom_id, never in a browser URL.
+    if payload.get("type") == 3 and str(
+            data.get("custom_id") or "").startswith("extend-deadline:"):
+        # Origin copy of the DM deadline-extend buttons
+        # (production goes through the Worker, which defers and
+        # forwards to /deadline/extend-interaction).
+        _code, result = deadline_extend_interaction(headers, body)
+        text = result.get("detail") or "期限を延ばせませんでした。"
+        return 200, {"type": 4, "data": {"content": text,
+                                         "flags": 64}}
     launch = (payload.get("type") == 3 and re.match(
         r"^launch-project-tracker(?::(\d+)"
         r"(?::(waiting|timeline|ticket:\d+(?::comment:\d+)?"
@@ -626,4 +733,4 @@ def discord_interactions(headers, body):
     return 200, {"type": 4, "data": {"content": "Project Tracker",
                                      "flags": 64}}
 
-__all__ = ['COMMAND_NAMES', 'SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_command_options', '_ed_add', '_ed_decode_point', '_ed_mul', '_interaction_seen', '_interactions_log', '_setup_find_pinned', '_ticket_share_url', '_verify_signed_interaction', 'allowed_origins', 'command_interaction', 'cors_headers', 'discord_interactions', 'ed25519_verify', 'maybe_auto_register', 'origin_allowed', 'run_setup', 'setup_interaction', 'setup_message_payload']
+__all__ = ['COMMAND_NAMES', 'SETUP_COMMAND_NAME', '_ED_B', '_ED_D', '_ED_I', '_ED_L', '_ED_Q', '_command_options', '_ed_add', '_ed_decode_point', '_ed_mul', '_interaction_seen', '_interactions_log', '_setup_find_pinned', '_ticket_share_url', '_verify_signed_interaction', 'allowed_origins', 'command_interaction', 'cors_headers', 'deadline_extend_interaction', 'discord_interactions', 'extend_deadline', '_extended_end_date', 'ed25519_verify', 'maybe_auto_register', 'origin_allowed', 'run_setup', 'setup_interaction', 'setup_message_payload']

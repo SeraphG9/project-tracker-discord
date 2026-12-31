@@ -985,6 +985,7 @@ def handle(method, path, query, headers, body=b""):
                                    "/setup/interaction",
                                    "/interactions/setup",
                                    "/command/interaction",
+                                   "/deadline/extend-interaction",
                                    "/launch-destination/record",
                                    "/interactions/launch-record")):
         # A cross-site form/fetch from a non-allowlisted origin
@@ -1004,6 +1005,14 @@ def handle(method, path, query, headers, body=b""):
         # Same forwarding for /assign and /discuss; signature
         # verified again in command_interaction.
         code, obj = setup_mod.command_interaction(headers, body)
+        return code, cors, obj
+    if path.endswith("/deadline/extend-interaction") \
+            and method == "POST":
+        # Same forwarding for the DM 「3日延ばす」「1週間延ばす」
+        # buttons; signature verified again in
+        # deadline_extend_interaction.
+        code, obj = setup_mod.deadline_extend_interaction(
+            headers, body)
         return code, cors, obj
     auth = auth_mod.auth_from_request(
         headers.get("cookie", ""), headers.get("x-pt-session", ""))

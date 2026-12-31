@@ -142,5 +142,31 @@ starter=[c[2] for c in calls if c[0]=="POST"][0]["message"]
 check("discuss starter mentions invitees",
       "招待: <@777> <@&555>" in starter["content"]
       and starter["allowed_mentions"]=={"users":["777"],"roles":["555"]})
+# --- DM deadline extend button ---
+code,res=app.ticket_create("222222222222222222",
+  {"title":"延長ボタン対象","project_id":"main",
+   "start_date":"2026-12-29","end_date":"2099-12-31",
+   "main_assignee_id":"42"})
+_etid=res["ticket"]["id"]
+def extend_payload(iid,user="42",days=3):
+    return {"id":iid,"type":3,
+     "data":{"custom_id":f"extend-deadline:222222222222222222:{_etid}:{days}"},
+     "user":{"id":user}}
+h,b=signed(extend_payload("9201"))
+code,res=app.deadline_extend_interaction(h,b)
+check("extend interaction ok", res["ok"] and res["end_date"]=="2100-01-03"
+      and res["detail"]=="期限を 2100-01-03 に延ばしました。")
+# replay same interaction id does not extend twice
+h,b=signed(extend_payload("9201"))
+code,res=app.deadline_extend_interaction(h,b)
+_dash=app.dashboard("222222222222222222",None,fast=True)
+_t=[x for x in _dash["tickets"] if x["id"]==_etid][0]
+check("extend replay duplicate", res.get("duplicate") is True
+      and _t["end_date"]=="2100-01-03")
+# non-assignee press is refused
+h,b=signed(extend_payload("9202",user="43"))
+code,res=app.deadline_extend_interaction(h,b)
+check("extend interaction non-assignee refused",
+      res["ok"] is False and res["error"]=="not_assignee")
 print("FAILURES:",fails)
 sys.exit(1 if fails else 0)

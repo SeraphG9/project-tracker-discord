@@ -37,7 +37,10 @@
 //   "launch-project-tracker:<guild_id>:ticket:<id>:<n>",
 //   "...:waiting:<n>", or "...:timeline:<n>" for a milestone DM
 //   where Bnder is not introduced; destination in the custom_id,
-//   never a browser URL) -> {type:12}, anything else -> ephemeral
+//   never a browser URL) -> {type:12}, the DM deadline buttons
+//   (custom_id "extend-deadline:<guild_id>:<ticket_id>:<days>")
+//   defer ephemerally and forward to the origin, anything else
+//   -> ephemeral
 //   reply. Discord puts guild_id on the Activity launch URL and
 //   the frontend uses it as the circle, so each server's button
 //   opens that server's board.
@@ -289,6 +292,53 @@ export default {
             : "セットアップに失敗しました。時間をおいて" +
               "もう一度実行してください。");
         }
+      })();
+      if (ctx) ctx.waitUntil(work); else await work;
+      return json({ type: 5, data: { flags: 64 } });
+    }
+    if (payload.type === 3 &&
+        /^extend-deadline:\d+:\d+:(?:3|7)$/
+          .test(data.custom_id || "")) {
+      // DM reminder deadline buttons (「3日延ばす」「1週間延ばす」):
+      // defer ephemerally and forward the raw signed interaction
+      // to the origin, which verifies the signature again, checks
+      // the pressing person is an assignee, extends the deadline
+      // (Bnder-linked tickets sync through the existing update
+      // path), and returns the result text for the follow-up.
+      // No Worker-side fallback: extending needs the origin's DB.
+      const appId = payload.application_id;
+      const token = payload.token;
+      const work = (async () => {
+        let result = null;
+        try {
+          const res = await fetch(
+            "https://example.com/api/project-tracker" +
+              "/deadline/extend-interaction",
+            { method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-signature-ed25519":
+                  request.headers.get("x-signature-ed25519") || "",
+                "x-signature-timestamp":
+                  request.headers.get("x-signature-timestamp") || "",
+              },
+              body });
+          result = await res.json().catch(() => null);
+        } catch (e) {
+          result = null;
+        }
+        const content = (result && result.detail) ||
+          "サーバーに届きませんでした。時間をおいて" +
+          "もう一度押してください。";
+        try {
+          await fetch(
+            `https://discord.com/api/v10/webhooks/${appId}/${token}` +
+              "/messages/@original",
+            { method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ content,
+                allowed_mentions: { parse: [] } }) });
+        } catch (e) { /* follow-up is best-effort */ }
       })();
       if (ctx) ctx.waitUntil(work); else await work;
       return json({ type: 5, data: { flags: 64 } });

@@ -1297,5 +1297,82 @@ finally:
     _members._bnder_request = _orig_bnder_request
     _comments._set_setting(slug, "cfg_bnder_api_key", "")
 
+# DM deadline extend buttons: same row as the launch button,
+# only on deadline items, rows capped at Discord's 5.
+_rows = reminders._dm_components(slug, [
+    {"kind": "deadline", "ref": "9:1", "line": "x",
+     "button_label": "チケットを開く: A", "dest": "ticket:9",
+     "ticket_id": 9},
+    {"kind": "waiting", "ref": "1", "line": "y",
+     "button_label": "担当依頼中を開く: B", "dest": "waiting"},
+    {"kind": "pending", "ref": "10:1", "line": "z",
+     "button_label": "チケットを開く: C", "dest": "ticket:10",
+     "ticket_id": 10,
+     "also": [("deadline", "10:1")]}] + [
+    {"kind": "deadline", "ref": f"{n}:1", "line": "w",
+     "button_label": "チケットを開く: D", "dest": f"ticket:{n}",
+     "ticket_id": n} for n in range(20, 25)])
+check("extend buttons on deadline row",
+      [c["custom_id"] for c in _rows[0]["components"]] == [
+          "launch-project-tracker:111111111111111111:ticket:9:0",
+          "extend-deadline:111111111111111111:9:3",
+          "extend-deadline:111111111111111111:9:7"]
+      and [c["label"] for c in _rows[0]["components"][1:]]
+          == ["3日延ばす", "1週間延ばす"])
+check("no extend buttons on waiting row",
+      len(_rows[1]["components"]) == 1)
+check("extend buttons on merged pending+deadline row",
+      any(c["custom_id"].startswith("extend-deadline:")
+          for c in _rows[2]["components"]))
+check("dm rows capped at 5", len(_rows) == 5)
+# Extension math: from the deadline, or from today if overdue.
+from datetime import date as _date
+check("extend from future deadline",
+      app._extended_end_date("2027-01-10", 3, _date(2027, 1, 1))
+      == "2027-01-13")
+check("extend overdue from today",
+      app._extended_end_date("2026-12-20", 7, _date(2027, 1, 1))
+      == "2027-01-08")
+# extend_deadline: assignee only (linked subaccount counts),
+# done / no-deadline tickets are left alone.
+code, res = app.ticket_create(
+    slug, {"title": "延長対象", "project_id": "main",
+           "start_date": "2026-12-29", "end_date": "2026-12-31",
+           "main_assignee_id": "555555555555555555"})
+_etid = res["ticket"]["id"]
+_res = app.extend_deadline(slug, _etid, 3, "666666666666666666",
+                           today=_date(2026, 12, 31))
+check("extend refused for non-assignee",
+      _res["ok"] is False and _res["error"] == "not_assignee")
+_res = app.extend_deadline(slug, _etid, 3, "555555555555555555",
+                           today=_date(2026, 12, 31))
+check("extend by assignee",
+      _res["ok"] and _res["end_date"] == "2027-01-03"
+      and _res["detail"] == "期限を 2027-01-03 に延ばしました。")
+_icon = app._identity_db()
+_icon.execute(
+    "INSERT OR REPLACE INTO identity_links"
+    "(alias_id,primary_id) VALUES(?,?)",
+    ("777777777777777777", "555555555555555555"))
+_icon.commit(); _icon.close()
+_res = app.extend_deadline(slug, _etid, 7, "777777777777777777",
+                           today=_date(2026, 12, 31))
+check("extend by linked subaccount",
+      _res["ok"] and _res["end_date"] == "2027-01-10")
+app.ticket_update(slug, _etid, {"status": "done"})
+_res = app.extend_deadline(slug, _etid, 3, "555555555555555555",
+                           today=_date(2026, 12, 31))
+check("extend refused when done",
+      _res["ok"] is False and _res["error"] == "ticket_done")
+code, res = app.ticket_create(
+    slug, {"title": "期限なし", "main_assignee_id": "555555555555555555"},
+    minimal=True)
+_res = app.extend_deadline(slug, res["ticket"]["id"], 3,
+                           "555555555555555555",
+                           today=_date(2026, 12, 31))
+check("extend refused without deadline",
+      _res["ok"] is False and _res["error"] == "no_deadline")
+
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

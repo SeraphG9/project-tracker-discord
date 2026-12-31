@@ -38,13 +38,24 @@ def _dm_components(circle, items):
     5 rows). Component buttons, not link buttons: pressing one
     sends an interaction, the endpoint answers LAUNCH_ACTIVITY,
     and the Activity opens on that ticket / 担当依頼中 page.
-    No browser URL is exposed or rewriteable."""
+    No browser URL is exposed or rewriteable. A deadline item
+    also carries 「3日延ばす」「1週間延ばす」 in the same row:
+    pressing one extends that ticket's deadline (assignee
+    only; enforced on the origin)."""
     rows = []
     for i, it in enumerate(items[:5]):
-        rows.append({"type": 1, "components": [{
+        comps = [{
             "type": 2, "style": 1, "label": it["button_label"],
             "custom_id": "launch-project-tracker:%s:%s:%d" % (
-                CIRCLE_IDS[circle], it["dest"], i)}]})
+                CIRCLE_IDS[circle], it["dest"], i)}]
+        kinds = {it["kind"]} | {k for k, _ in it.get("also") or []}
+        if "deadline" in kinds and it.get("ticket_id"):
+            for days, label in ((3, "3日延ばす"), (7, "1週間延ばす")):
+                comps.append({
+                    "type": 2, "style": 2, "label": label,
+                    "custom_id": "extend-deadline:%s:%d:%d" % (
+                        CIRCLE_IDS[circle], it["ticket_id"], days)})
+        rows.append({"type": 1, "components": comps})
     return rows
 
 def _record_launch_destination(discord_id, circle, items, now=None,
@@ -370,7 +381,7 @@ def _dm_due_items(circle, now=None):
     by_person = {}
 
     def add(kind, ref, discord_id, line, button_label, dest,
-            merge_line=None):
+            merge_line=None, ticket_id=None):
         uid = canonical_id(discord_id, links)
         if not uid:
             return
@@ -385,11 +396,14 @@ def _dm_due_items(circle, now=None):
                     {it["kind"], kind} <= {"pending", "deadline"}:
                 if merge_line:
                     it["line"] = merge_line
+                if ticket_id:
+                    it["ticket_id"] = ticket_id
                 it.setdefault("also", []).append((kind, str(ref)))
                 return
         items.append(
             {"kind": kind, "ref": str(ref), "line": line,
-             "button_label": button_label, "dest": dest})
+             "button_label": button_label, "dest": dest,
+             "ticket_id": ticket_id})
 
     if circle not in discussions_mod.DM_REMINDER_NO_WAITING:
         # 担当依頼中: asked, no answer yet, no ticket. 14 days
@@ -476,7 +490,8 @@ def _dm_due_items(circle, now=None):
             _dm_button_label("チケットを開く", a["title"]),
             "ticket:" + str(a["ticket_id"]),
             merge_line=f"・{when}（{a['end_date']}、{role_label}）で、"
-                       f"担当のお願いへの返事待ち: {a['title']}")
+                       f"担当のお願いへの返事待ち: {a['title']}",
+            ticket_id=a["ticket_id"])
     if not members_mod.bnder_configured(circle):
         # Milestones are Bnder's share (6 hours before, to the
         # project manager, when undone tasks remain). With no
